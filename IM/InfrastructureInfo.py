@@ -363,20 +363,26 @@ class InfrastructureInfo:
             # successful deployment, persist the concrete system used by the
             # selected cloud connector instead of the user's requirements.
             concrete_systems = {}
-            for dep, vms in deployed_vms.items():
-                for vm in vms:
-                    if vm.state != VirtualMachine.FAILED and vm.info and vm.info.systems:
-                        concrete_systems[dep.id] = vm.info.systems[0]
-                        break
+            if isinstance(deployed_vms, dict):
+                for dep, vms in deployed_vms.items():
+                    for vm in vms:
+                        if vm.state != VirtualMachine.FAILED and vm.info and vm.info.systems:
+                            concrete_systems[dep.id] = vm.info.systems[0]
+                            break
 
             for s in radl.configures + radl.systems:
                 if self.radl.get(s) and warn:
                     InfrastructureInfo.logger.warning("(Re)definition of %s %s" % (type(s), s.getId()))
                 concrete_system = concrete_systems.get(s.getId())
+                stored_system = s.clone()
                 if concrete_system:
-                    stored_system = system(s.getId(), [f.clone() for f in concrete_system.features])
-                else:
-                    stored_system = s.clone()
+                    # Persist only the concrete compute resources. Keep the
+                    # requested networking, disks, credentials and other features.
+                    for prop in ("cpu.count", "memory.size", "gpu.count"):
+                        concrete_feature = concrete_system.getFeature(prop)
+                        if concrete_feature and concrete_feature.value is not None:
+                            stored_system.setValue(prop, concrete_feature.value,
+                                                   concrete_feature.unit)
                 self.radl.add(stored_system, "replace")
 
             # Append contextualize
