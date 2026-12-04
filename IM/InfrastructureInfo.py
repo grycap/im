@@ -359,11 +359,31 @@ class InfrastructureInfo:
                 if not self.radl.add(s.clone(), "ignore") and warn:
                     InfrastructureInfo.logger.warning("Ignoring the redefinition of %s %s" % (type(s), s.getId()))
 
-            # Add or update configures and systems
+            # Add or update configures and systems. For systems with a
+            # successful deployment, persist the concrete system used by the
+            # selected cloud connector instead of the user's requirements.
+            concrete_systems = {}
+            if isinstance(deployed_vms, dict):
+                for dep, vms in deployed_vms.items():
+                    for vm in vms:
+                        if vm.state != VirtualMachine.FAILED and vm.info and vm.info.systems:
+                            concrete_systems[dep.id] = vm.info.systems[0]
+                            break
+
             for s in radl.configures + radl.systems:
                 if self.radl.get(s) and warn:
                     InfrastructureInfo.logger.warning("(Re)definition of %s %s" % (type(s), s.getId()))
-                self.radl.add(s.clone(), "replace")
+                concrete_system = concrete_systems.get(s.getId())
+                stored_system = s.clone()
+                if concrete_system:
+                    # Persist only the concrete compute resources. Keep the
+                    # requested networking, disks, credentials and other features.
+                    for prop in ("cpu.count", "memory.size", "gpu.count"):
+                        concrete_feature = concrete_system.getFeature(prop)
+                        if concrete_feature and concrete_feature.value is not None:
+                            stored_system.setValue(prop, concrete_feature.value,
+                                                   concrete_feature.unit)
+                self.radl.add(stored_system, "replace")
 
             # Append contextualize
             self.radl.add(radl.contextualize)
