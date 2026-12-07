@@ -22,7 +22,7 @@ from functools import partial
 from typing import List, Optional
 
 import anyio
-from fastapi import Request, Response, HTTPException, Security
+from fastapi import Request, Response, HTTPException, Security, Header
 from fastapi.responses import PlainTextResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 
@@ -98,7 +98,8 @@ def get_media_type(request: Request, header: str) -> List[str]:
     return res
 
 
-def get_auth_header(request: Request, credentials: Optional[str] = Security(security)) -> Authentication:
+def get_auth_header(request: Request, credentials: Optional[str] = Security(security),
+                    cloud_auth: Optional[str] = Header(None, alias="X-IM-Cloud-Auth")) -> Authentication:
     """
     Get the Authentication object from the AUTHORIZATION header
     replacing the new line chars.
@@ -110,6 +111,17 @@ def get_auth_header(request: Request, credentials: Optional[str] = Security(secu
 
     if not credentials:
         raise HTTPException(status_code=401, detail="No authentication data provided")
+
+    provider_auth = []
+    if cloud_auth is not None:
+        try:
+            provider_auth = json.loads(cloud_auth)
+        except (json.JSONDecodeError, TypeError):
+            raise HTTPException(status_code=400, detail="Invalid JSON in X-IM-Cloud-Auth")
+        if not isinstance(provider_auth, list) or not all(isinstance(item, dict) for item in provider_auth):
+            raise HTTPException(status_code=400, detail="X-IM-Cloud-Auth must be a JSON array of objects")
+        if any(item.get("type") == "InfrastructureManager" for item in provider_auth):
+            raise HTTPException(status_code=400, detail="X-IM-Cloud-Auth cannot contain InfrastructureManager auth")
 
     user_pass = None
     token = None
@@ -129,18 +141,26 @@ def get_auth_header(request: Request, credentials: Optional[str] = Security(secu
         vault_auth = {"type": "Vault", "host": Config.VAULT_URL, "token": token}
         if Config.VAULT_PATH:
             vault_auth["path"] = Config.VAULT_PATH
-        if "#USER_SUB#" in Config.VAULT_PATH:
+        if Config.VAULT_PATH and "#USER_SUB#" in Config.VAULT_PATH:
             decoded_token = JWT().get_info(token)
             vault_auth["path"] = Config.VAULT_PATH.replace("#USER_SUB#", decoded_token.get("sub"))
         if Config.VAULT_MOUNT_POINT:
             vault_auth["mount_point"] = Config.VAULT_MOUNT_POINT
         if Config.VAULT_ROLE:
             vault_auth["role"] = Config.VAULT_ROLE
-        return Authentication([im_auth, vault_auth])
+        auth_list = [im_auth, vault_auth] + provider_auth
+        return Authentication(auth_list)
 
-    auth_data = credentials.replace(AUTH_NEW_LINE_SEPARATOR, "\n")
+    if credentials.startswith("Basic ") or credentials.startswith("Bearer "):
+        return Authentication([im_auth] + provider_auth)
+
+    auth_data = credentials.replace(AUTH_NEW_LINE_SEPARATOR, chr(92) + "n")
     auth_data = auth_data.split(AUTH_LINE_SEPARATOR)
-    return Authentication(Authentication.read_auth_data(auth_data))
+    auth_list = Authentication.read_auth_data(auth_data)
+    if cloud_auth is not None:
+        auth_list = [item for item in auth_list if item.get("type") != "InfrastructureManager"]
+        auth_list.extend(provider_auth)
+    return Authentication(auth_list)
 
 
 def format_output_json(res, field_name=None, list_field_name=None):

@@ -35,7 +35,7 @@ if Config.ENABLE_CORS:
         allow_origins=[Config.CORS_ORIGIN] if Config.CORS_ORIGIN != "*" else ["*"],
         allow_credentials=True,
         allow_methods=["*"],
-        allow_headers=["Origin", "Accept", "Content-Type", "Authorization"],
+        allow_headers=["Origin", "Accept", "Content-Type", "Authorization", "X-IM-Cloud-Auth"],
     )
 
 

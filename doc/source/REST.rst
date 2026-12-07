@@ -15,6 +15,14 @@ password are not valid, it is returned the HTTP error code 401. In case that Vau
 support has been configured (:ref:`vault-creds`) also a Bearer authorization header
 is supported, using the same access token to authenticate with the Vault server.
 
+Cloud provider credentials may alternatively be sent in the ``X-IM-Cloud-Auth``
+header as a JSON array of authentication objects (the same structure used in a
+JSON auth file). This header is combined with the identity in ``Authorization`` header
+where ``Bearer`` or ``Basic`` credentials are supported, the ``X-IM-Cloud-Auth`` header
+must not contain an ``InfrastructureManager`` entry. The legacy format remains
+supported. Both headers contain sensitive credentials and must only be sent over
+HTTPS and excluded from logs.
+
 In case of using EGI Check-in authentication, see :ref:`egi-auth` to know how to get
 a valid token.
 
