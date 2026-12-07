@@ -835,3 +835,11 @@ IM 2.0.0:
     * Add UpCloud connector.
     * Fix error parse error with special caracters in TOSCA.
     * REST API moved from Flask to FastAPI.
+
+IM 2.1.0:
+    * Add auto_delete property for disks.
+    * Enable to install requirements from collections.
+    * Add suport to tosca policy cloud_id(X).
+    * Add sg_name property to TOSCA net.
+    * Install git if required by the collection.
+    * Add X-IM-Cloud-Auth header.
