@@ -3,8 +3,8 @@ project = 'IM Documentation'
 copyright = '2025, I3M-GRyCAP'
 author = 'micafer'
 
-version = '2.0'
-release = '2.0.0'
+version = '2.1'
+release = '2.1.0'
 
 master_doc = 'index'
 
