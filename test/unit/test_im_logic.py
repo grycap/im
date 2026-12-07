@@ -1238,6 +1238,26 @@ configure step2 (
         res = inf.is_authorized(admin_auth)
         self.assertTrue(res)
 
+    def test_update_radl_with_configure_matching_deploy_id(self):
+        """A configure sharing a deployed system ID must not be treated as a system."""
+        requested = parse_radl("""
+            system node (cpu.count >= 1 and memory.size >= 512M)
+            deploy node 1
+            configure node (\n@begin\n#!/bin/bash\necho hello\n@end\n)
+        """)
+        concrete = parse_radl("system node (cpu.count = 2 and memory.size = 2G and gpu.count = 1)")
+        vm = Mock()
+        vm.state = VirtualMachine.RUNNING
+        vm.info = concrete
+        inf = InfrastructureInfo()
+
+        inf.update_radl(requested, {requested.deploys[0]: [vm]})
+
+        self.assertEqual(inf.radl.get_system_by_name("node").getValue("cpu.count"), 2)
+        self.assertEqual(inf.radl.get_system_by_name("node").getValue("memory.size"), 2_000_000_000)
+        self.assertEqual(inf.radl.get_system_by_name("node").getValue("gpu.count"), 1)
+        self.assertEqual(inf.radl.configures[0].recipes, requested.configures[0].recipes)
+
     def test_db(self):
         """ Test DB data access."""
         inf = InfrastructureInfo()
