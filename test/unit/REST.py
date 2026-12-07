@@ -61,6 +61,35 @@ class TestREST(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
+    def test_get_auth_header_with_cloud_auth_json(self):
+        request = MagicMock()
+        request.base_url = "http://testserver/"
+        auth = routers.get_auth_header(
+            request,
+            "Bearer test-token",
+            '[{"type":"OpenStack","id":"site1","username":"user","password":"secret"}]'
+        )
+        self.assertEqual(auth.auth_list[0], {"type": "InfrastructureManager", "token": "test-token"})
+        self.assertEqual(auth.auth_list[1], {
+            "type": "OpenStack", "id": "site1", "username": "user", "password": "secret"
+        })
+
+    def test_get_auth_header_rejects_invalid_cloud_auth_json(self):
+        request = MagicMock()
+        request.base_url = "http://testserver/"
+        with self.assertRaises(Exception) as context:
+            routers.get_auth_header(request, "Bearer test-token", "not-json")
+        self.assertEqual(getattr(context.exception, "status_code", None), 400)
+
+    def test_get_auth_header_rejects_im_identity_in_cloud_auth(self):
+        request = MagicMock()
+        request.base_url = "http://testserver/"
+        with self.assertRaises(Exception) as context:
+            routers.get_auth_header(
+                request, "Bearer test-token", '[{"type":"InfrastructureManager","token":"other"}]'
+            )
+        self.assertEqual(getattr(context.exception, "status_code", None), 400)
+
     @patch("IM.InfrastructureManager.InfrastructureManager.GetInfrastructureList")
     def test_GetInfrastructureList(self, GetInfrastructureList):
         headers = {"AUTHORIZATION": ("type = InfrastructureManager; username = user; password = pass\\n"
