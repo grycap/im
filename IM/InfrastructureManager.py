@@ -2034,21 +2034,19 @@ class InfrastructureManager:
         return res
 
     @staticmethod
-    def GetStats(init_date, end_date, auth):
+    def GetStats(init_date, end_date, auth, stats_type="user"):
+        """Get user or global deployment statistics from the IM DB.
+
+        Deployment statistics are global, but the caller must still authenticate.
         """
-        Get the statistics from the IM DB.
-        Args:
-        - init_date(str): Only will be returned infrastructure created afther this date.
-        - end_date(str): Only will be returned infrastructure created before this date.
-        - auth(Authentication): parsed authentication tokens.
-        Return: a list of dict with the stats.
-        """
-        # First check the auth data
         auth = InfrastructureManager.check_auth_data(auth)
-        if not init_date:
-            init_date = "1970-01-01"
-        stats = Stats.get_stats(init_date, end_date, auth)
+        init_date = init_date or "1970-01-01"
+        if stats_type == "deployment":
+            stats = Stats.get_deployment_stats(init_date, end_date)
+        elif stats_type == "user":
+            stats = Stats.get_stats(init_date, end_date, auth)
+        else:
+            raise ValueError("Invalid statistics type: %s" % stats_type)
         if stats is None:
             raise Exception("ERROR connecting with the database!.")
-        else:
-            return stats
+        return stats

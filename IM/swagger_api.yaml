@@ -48,11 +48,18 @@ paths:
         - stats
       summary: Get IM server stats.
       description: >-
-        Return the stats of the current user in the IM service.
-        Return all the infrastructures in the interval init_date-end_date parameters deployed
-        by the user showing some aggregated information.
+        Return user infrastructure statistics by default. Set type=deployment to return
+        deployment outcomes grouped by cloud site.
       operationId: GetStats
       parameters:
+        - name: type
+          in: query
+          description: Statistics category.
+          required: false
+          schema:
+            type: string
+            enum: [user, deployment]
+            default: user
         - name: init_date
           in: query
           description: >-
@@ -81,20 +88,43 @@ paths:
                     2024-07-12 06:28:49,vm-icon-disk,1,4.0,8192.0,OpenStack,server.com,False,True,username,infid,2024-07-12 12:45:49
             application/json:
               examples:
-                response:
+                user_stats:
+                  summary: User infrastructure statistics (type=user)
                   value:
-                    - creation_date: '2022-03-07 13:16:14'
-                      tosca_name: 'kubernetes'
-                      vm_count: 2
-                      cpu_count: 4
-                      memory_size: 1024
-                      cloud_type: 'OSCAR'
-                      cloud_host: 'server.com'
-                      hybrid: false
-                      deleted: false
-                      im_user: 'username'
-                      inf_id: '1'
-                      last_date: '2022-03-23'
+                    stats:
+                      - creation_date: '2022-03-07 13:16:14'
+                        tosca_name: 'kubernetes'
+                        vm_count: 2
+                        cpu_count: 4
+                        memory_size: 1024
+                        cloud_type: 'OSCAR'
+                        cloud_host: 'server.com'
+                        hybrid: false
+                        deleted: false
+                        im_user: 'username'
+                        inf_id: '1'
+                        last_date: '2022-03-23'
+                deployment_stats:
+                  summary: Global deployment statistics (type=deployment)
+                  value:
+                    deployment_stats:
+                      - cloud_type: OpenStack
+                        cloud_host: cloud.example.org
+                        attempts: 10
+                        successes: 8
+                        failures: 2
+                        failure_reasons:
+                          site: 1
+                          configuration: 1
+                        vm_count: 14
+                        configured_vms: 12
+                        vm_states:
+                          running: 12
+                          failed: 2
+                        resources:
+                          cpu_count: 28
+                          gpu_count: 2
+                          memory_mb: 57344
         '400':
           description: Invalid status value
         '401':

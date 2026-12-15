@@ -38,6 +38,7 @@ async def get_stats(
     request: Request,
     init_date: Optional[str] = Query("1970-01-01"),
     end_date: Optional[str] = Query(None),
+    stats_type: str = Query("user", alias="type", pattern="^(user|deployment)$"),
     auth: Authentication = Depends(get_auth_header)
 ):
     """Get statistics"""
@@ -66,22 +67,29 @@ async def get_stats(
             except Exception:
                 raise HTTPException(status_code=400, detail="Incorrect format in end_date parameter: YYYY/MM/dd")
 
-        stats = await run_blocking(InfrastructureManager.GetStats, init_date, end_date, auth)
+        stats = await run_blocking(
+            InfrastructureManager.GetStats, init_date, end_date, auth, stats_type)
+        field_name = "deployment_stats" if stats_type == "deployment" else "stats"
 
         acc_type = get_media_type(request, 'Accept')
         if not acc_type or "application/json" in acc_type or "*/*" in acc_type or "application/*" in acc_type:
-            return format_output(request, stats, default_type="application/json", field_name="stats")
+            return format_output(request, stats, default_type="application/json", field_name=field_name)
         elif "text/csv" in acc_type or "text/*" in acc_type:
             output = io.StringIO()
             csv_writer = csv.writer(output)
 
             # Write header
-            header = stats[0].keys() if stats else []
-            csv_writer.writerow(header)
-
-            # Write data rows
-            for stat in stats:
-                csv_writer.writerow(stat.values())
+            if stats_type == "deployment":
+                header = ("cloud_type", "cloud_host", "attempts", "successes", "failures", "failure_reasons",
+                          "vm_count", "configured_vms", "vm_states", "resources")
+                csv_writer.writerow(header)
+                for stat in stats:
+                    csv_writer.writerow([str(stat.get(key, "")) for key in header])
+            else:
+                header = stats[0].keys() if stats else []
+                csv_writer.writerow(header)
+                for stat in stats:
+                    csv_writer.writerow(stat.values())
 
             return Response(content=output.getvalue(), media_type="text/csv")
     except HTTPException:

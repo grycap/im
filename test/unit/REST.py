@@ -882,13 +882,44 @@ class TestREST(unittest.TestCase):
         self.assertEqual(res.json(), {"stats": [{"key": 1, "okey": 2}]})
         self.assertEqual(GetStats.call_args_list[0][0][0], '2010-01-01')
         self.assertEqual(GetStats.call_args_list[0][0][1], '2022-01-01')
-        self.assertEqual(GetStats.call_args_list[0][0][2].auth_list, [{"type": "InfrastructureManager",
-                                                                       "username": "user",
-                                                                       "password": "pass"}])
+        self.assertEqual(GetStats.call_args_list[0][0][2].auth_list[0]["username"], "user")
+        self.assertEqual(GetStats.call_args_list[0][0][3], "user")
 
         headers["Accept"] = "text/csv"
         res = self.client.get('/stats?init_date=2010-01-01&end_date=2022-01-01', headers=headers)
         self.assertEqual(res.text, "key,okey\r\n1,2\r\n")
+
+    @patch("IM.InfrastructureManager.InfrastructureManager.GetStats")
+    def test_GetDeploymentStatsRequiresAuthButIsGlobal(self, GetStats):
+        GetStats.return_value = []
+        res = self.client.get('/stats?type=deployment')
+        self.assertEqual(res.status_code, 401)
+
+        headers = {"AUTHORIZATION": "type = InfrastructureManager; username = user; password = ***"}
+        res = self.client.get('/stats?type=deployment', headers=headers)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"deployment_stats": []})
+        self.assertEqual(GetStats.call_args[0][0:2], ('1970-01-01', None))
+        self.assertEqual(GetStats.call_args[0][2].auth_list[0]["username"], "user")
+        self.assertEqual(GetStats.call_args[0][3], "deployment")
+
+    def test_UserStatsStillRequireAuthentication(self):
+        res = self.client.get('/stats')
+        self.assertEqual(res.status_code, 401)
+
+    @patch("IM.InfrastructureManager.InfrastructureManager.GetStats")
+    def test_GetDeploymentStatsThroughStatsEndpoint(self, GetStats):
+        headers = {"AUTHORIZATION": "type = InfrastructureManager; username = user; password = pass"}
+        GetStats.return_value = [{"cloud_type": "OpenStack", "cloud_host": "site",
+                                            "attempts": 2, "successes": 1, "failures": 1,
+                                            "failure_reasons": {"site": 1}}]
+        res = self.client.get('/stats?type=deployment', headers=headers)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("deployment_stats", res.json())
+        self.assertEqual(GetStats.call_args[0][3], "deployment")
+
+        res = self.client.get('/stats?type=unknown', headers=headers)
+        self.assertEqual(res.status_code, 422)
 
     @patch("requests_cache.CachedSession")
     def test_oaipmh(self, CachedSession):

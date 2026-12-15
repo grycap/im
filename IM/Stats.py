@@ -19,6 +19,7 @@ import datetime
 import json
 import yaml
 import logging
+import threading
 
 from IM.db import DataBase
 from IM.auth import Authentication
@@ -31,6 +32,125 @@ class Stats():
 
     logger = logging.getLogger('InfrastructureManager')
     """Logger object."""
+    _deployment_cache = {}
+    _deployment_cache_lock = threading.Lock()
+
+    @staticmethod
+    def _aggregate_site_results(infrastructures):
+        """Aggregate terminal VM deployment outcomes by cloud site."""
+        sites = {}
+        for infrastructure in infrastructures:
+            grouped = {}
+            for vm in infrastructure.get("vms", []):
+                key = (vm.get("cloud_type", ""), vm.get("cloud_host", ""))
+                grouped.setdefault(key, []).append(vm)
+
+            for key, vms in grouped.items():
+                # A provider-side VM failure is more specific than a configuration failure.
+                if any(str(vm.get("state", "")).lower() == "failed" for vm in vms):
+                    reason = "site"
+                elif infrastructure.get("configured") is False or any(
+                        vm.get("configured") is False for vm in vms):
+                    reason = "configuration"
+                elif all(vm.get("configured") is True for vm in vms):
+                    reason = None
+                else:
+                    continue
+
+                if key not in sites:
+                    sites[key] = {"cloud_type": key[0], "cloud_host": key[1], "attempts": 0,
+                                  "successes": 0, "failures": 0, "failure_reasons": {},
+                                  "vm_count": 0, "configured_vms": 0,
+                                  "vm_states": {},
+                                  "resources": {"cpu_count": 0, "gpu_count": 0, "memory_mb": 0}}
+                result = sites[key]
+                result["attempts"] += 1
+                result["vm_count"] += len(vms)
+                for vm in vms:
+                    state = str(vm.get("state") or "unknown").lower()
+                    result["vm_states"][state] = result["vm_states"].get(state, 0) + 1
+                result["configured_vms"] += sum(1 for vm in vms if vm.get("configured") is True)
+                for field in ("cpu_count", "gpu_count", "memory_mb"):
+                    result["resources"][field] += sum(float(vm.get(field) or 0) for vm in vms)
+                if reason:
+                    result["failures"] += 1
+                    result["failure_reasons"][reason] = result["failure_reasons"].get(reason, 0) + 1
+                else:
+                    result["successes"] += 1
+        return [sites[key] for key in sorted(sites)]
+
+    @staticmethod
+    def _deserialize_deployment_data(inf_id, serialized):
+        """Extract only deployment-stat fields from a serialized infrastructure."""
+        data = serialized if isinstance(serialized, dict) else json.loads(serialized)
+        vms = []
+        for raw_vm in data.get("vm_list", []):
+            vm = raw_vm if isinstance(raw_vm, dict) else json.loads(raw_vm)
+            cloud = vm.get("cloud") or {}
+            cloud = cloud if isinstance(cloud, dict) else json.loads(cloud)
+            details = {"cloud_type": cloud.get("type", ""),
+                       "cloud_host": cloud.get("server", ""),
+                       "configured": vm.get("configured"),
+                       "state": vm.get("state", "")}
+            # RADL parsing is done only on cache miss; retain numeric resource totals, not RADL.
+            if vm.get("info"):
+                try:
+                    vm_radl = parse_radl(vm["info"])
+                    vm_system = vm_radl.systems[0]
+                    details["cpu_count"] = vm_system.getValue("cpu.count") or 0
+                    details["gpu_count"] = vm_system.getValue("gpu.count") or 0
+                    memory = vm_system.getFeature("memory.size")
+                    details["memory_mb"] = memory.getValue("M") if memory else 0
+                except Exception:
+                    Stats.logger.debug("Could not extract VM resources for deployment stats: %s", inf_id)
+            vms.append(details)
+        return {"inf_id": inf_id, "creation_date": float(data.get("creation_date", 0)),
+                "configured": data.get("configured"), "ansible_configured": data.get("ansible_configured"),
+                "vm_count": len(vms), "vms": vms}
+
+    @staticmethod
+    def get_deployment_stats(init_date="1970-01-01", end_date=None, auth=None):
+        """Return global deployment statistics, caching processed deleted infrastructures by ID."""
+        with Stats._deployment_cache_lock:
+            db = DataBase(Config.DATA_DB)
+            if not db.connect():
+                Stats.logger.error("ERROR connecting with the database!.")
+                return None
+            try:
+                if db.db_type == DataBase.MONGO:
+                    rows = db.find("inf_list", {"deleted": 1}, {"id": True})
+                    inf_ids = [row["id"] for row in rows]
+                else:
+                    rows = db.select("select id from inf_list where deleted = 1")
+                    inf_ids = [row[0] for row in rows]
+
+                for inf_id in inf_ids:
+                    if inf_id in Stats._deployment_cache:
+                        continue
+                    if db.db_type == DataBase.MONGO:
+                        rows = db.find("inf_list", {"id": inf_id, "deleted": 1}, {"data": True})
+                        serialized = rows[0]["data"] if rows else None
+                    else:
+                        rows = db.select("select data from inf_list where id = %s and deleted = 1", (inf_id,))
+                        serialized = rows[0][0] if rows else None
+                    if serialized is None:
+                        continue
+                    try:
+                        Stats._deployment_cache[inf_id] = Stats._deserialize_deployment_data(inf_id, serialized)
+                    except Exception:
+                        Stats.logger.exception("ERROR reading deleted infrastructure info for stats: %s", inf_id)
+
+                init = datetime.datetime.strptime(init_date, "%Y-%m-%d").timestamp()
+                end = None
+                if end_date:
+                    end = (datetime.datetime.strptime(end_date, "%Y-%m-%d") +
+                           datetime.timedelta(days=1)).timestamp()
+                infrastructures = [data for data in Stats._deployment_cache.values()
+                                   if data["creation_date"] >= init and
+                                   (end is None or data["creation_date"] < end)]
+                return Stats._aggregate_site_results(infrastructures)
+            finally:
+                db.close()
 
     @staticmethod
     def _get_data(str_data, init_date=None, end_date=None):

@@ -98,6 +98,14 @@ def get_media_type(request: Request, header: str) -> List[str]:
     return res
 
 
+def get_optional_auth_header(request: Request, credentials: Optional[str] = Security(security),
+                             cloud_auth: Optional[str] = Header(None, alias="X-IM-Cloud-Auth")) -> Optional[Authentication]:
+    """Parse authentication when supplied, otherwise allow anonymous access."""
+    if not credentials:
+        return None
+    return get_auth_header(request, credentials, cloud_auth)
+
+
 def get_auth_header(request: Request, credentials: Optional[str] = Security(security),
                     cloud_auth: Optional[str] = Header(None, alias="X-IM-Cloud-Auth")) -> Authentication:
     """

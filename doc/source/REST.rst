@@ -515,11 +515,13 @@ GET ``http://imserver.com/clouds/<cloudId>/quotas``
 GET ``http://imserver.com/stats``
    :Response Content-type: application/json or text/csv
    :ok response: 200 OK
+   :input fields: ``type`` (optional; ``user`` by default, or ``deployment``)
    :input fields: ``init_date`` (optional)
    :input fields: ``end_date`` (optional)
    :fail response: 401, 400
 
-   Return the stats of the current user in the IM service.
+   This endpoint requires IM authentication. With ``type=user`` (the default),
+   return the stats of the authenticated user in the IM service.
    Return all the infrastructures deployed by the user showing some
    aggregated information. In JSON format::
 
@@ -539,6 +541,37 @@ GET ``http://imserver.com/stats``
                   "last_date": "2022-03-23"}
       ]
     }
+
+   With ``type=deployment``, return global deployment statistics grouped by
+   cloud type and host (not filtered by the authenticated user). The statistics
+   are derived from deleted infrastructure records and include deployments
+   whose final VM/configuration state can be determined. ``init_date`` and
+   ``end_date`` filter by infrastructure creation date. JSON format::
+
+    {
+      "deployment_stats": [
+        {
+          "cloud_type": "OpenStack",
+          "cloud_host": "cloud.example.org",
+          "attempts": 10,
+          "successes": 8,
+          "failures": 2,
+          "failure_reasons": {"site": 1, "configuration": 1},
+          "vm_count": 14,
+          "configured_vms": 12,
+          "vm_states": {"running": 12, "failed": 2},
+          "resources": {"cpu_count": 28, "gpu_count": 2, "memory_mb": 57344}
+        }
+      ]
+    }
+
+   ``attempts``, ``successes`` and ``failures`` count site-level deployment
+   results. A failed VM is classified as a site failure; a failed
+   contextualization is classified as a configuration failure. Resource values
+   are totals across the VMs represented in the result; memory is reported in
+   MiB. The processed summaries are cached in memory by infrastructure ID and
+   are rebuilt after an IM process restart. The endpoint can also return CSV
+   when requested through the ``Accept`` header.
 
 GET ``http://imserver.com/oai``
    :Response Content-type: text/xml
