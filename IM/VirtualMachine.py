@@ -560,7 +560,6 @@ class VirtualMachine(LoggerMixin):
                 return False
 
             if self.deleting:
-                self.state = VirtualMachine.DELETING
                 return True
 
             now = int(time.time())
