@@ -1639,8 +1639,8 @@ configure step2 (
                          'last_date': '2022-03-23 00:00:00'}]
         self.assertEqual(stats, expected_res)
         db.select.assert_called_with('select data, date, id from inf_list where '
-                                     '((auth like %s)) order by rowid desc',
-                                     ('%"__OPENID__mcaballer"%',))
+                                     "((auth like %s escape '!')) order by rowid desc",
+                                     ('%\"!_!_OPENID!_!_mcaballer\"%',))
 
         auth = Authentication([{'type': 'InfrastructureManager', 'token': 'atoken',
                                 'username': 'micafer', 'password': 'pass'}])
@@ -1648,7 +1648,7 @@ configure step2 (
         stats = IM.GetStats('2001-01-01', '2122-01-01', auth)
         self.assertEqual(db.select.call_args_list[1][0],
                          ('select data, date, id from inf_list where '
-                          '((auth like %s and auth like %s)) '
+                          "((auth like %s escape '!' and auth like %s escape '!')) "
                           'order by rowid desc',
                           ('%"micafer"%', '%"pass"%')))
 
