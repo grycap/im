@@ -27,6 +27,10 @@ RUN mkdir /var/log/im
 RUN wget https://raw.githubusercontent.com/grycap/im/v${VERSION}/etc/im.cfg -O /etc/im/im.cfg
 RUN wget https://raw.githubusercontent.com/grycap/im/v${VERSION}/etc/logging.conf -O /etc/im/logging.conf
 
+# Trust the TR-Grid CA 2024 used by some OIDC issuers
+COPY tr-grid-ca-2024.crt /usr/local/share/ca-certificates/tr-grid-ca-2024.crt
+RUN update-ca-certificates
+
 # Copy a ansible.cfg with correct minimum values
 COPY ansible.cfg /etc/ansible/ansible.cfg
 

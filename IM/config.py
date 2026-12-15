@@ -97,7 +97,7 @@ class Config:
     OIDC_GROUPS_CLAIM = "groups"
     VM_NUM_USE_CTXT_DIST = 30
     DELAY_BETWEEN_VM_RETRIES = 5
-    VERIFI_SSL = False
+    VERIFI_SSL = True
     SSH_REVERSE_TUNNELS = True
     FORCE_OIDC_AUTH = False
     BOOT_MODE = 0  # It can be 0-Normal, 1-ReadOnly, 2-ReadDelete
