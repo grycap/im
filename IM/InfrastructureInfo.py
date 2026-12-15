@@ -665,17 +665,18 @@ class InfrastructureInfo:
 
         self.add_ctxt_tasks(ctxt_task)
 
-        if self.cm is None or not self.cm.is_alive():
-            self.cm = IM.ConfManager.ConfManager(self, auth, max_ctxt_time)
-            self.cm.start()
-        else:
-            # update the ConfManager reference to the inf object
-            self.cm.inf = self
-            # update the ConfManager auth
-            self.cm.auth = auth
-            self.cm.init_time = time.time()
-            # restart the failed step
-            self.cm.failed_step = []
+        with self._lock:
+            if self.cm is None or not self.cm.is_alive() or self.cm._exiting:
+                self.cm = IM.ConfManager.ConfManager(self, auth, max_ctxt_time)
+                self.cm.start()
+            else:
+                # update the ConfManager reference to the inf object
+                self.cm.inf = self
+                # update the ConfManager auth
+                self.cm.auth = auth
+                self.cm.init_time = time.time()
+                # restart the failed step
+                self.cm.failed_step = []
 
     def _is_authorized(self, self_im_auth, auth):
         """

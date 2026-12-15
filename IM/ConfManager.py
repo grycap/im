@@ -26,6 +26,7 @@ from packaging.version import Version
 
 from io import StringIO
 from multiprocessing import Queue
+from queue import Empty
 
 from ansible import __version__ as ansible_version
 try:
@@ -73,6 +74,7 @@ class ConfManager(LoggerMixin, threading.Thread):
         self.init_time = time.time()
         self.max_ctxt_time = max_ctxt_time
         self._stop_thread = False
+        self._exiting = False
         self.ansible_process = None
         self.logger = logging.getLogger('ConfManager')
 
@@ -280,7 +282,17 @@ class ConfManager(LoggerMixin, threading.Thread):
                 time.sleep(Config.CONFMAMAGER_CHECK_STATE_INTERVAL)
                 continue
 
-            (step, prio, vm, tasks) = self.inf.ctxt_tasks.get()
+            try:
+                (step, prio, vm, tasks) = self.inf.ctxt_tasks.get(timeout=Config.CHECK_CTXT_PROCESS_INTERVAL)
+            except Empty:
+                # Coordinate the idle exit with Contextualize(): it enqueues
+                # tasks and starts a replacement manager under the same lock.
+                with self.inf._lock:
+                    if not self.inf.ctxt_tasks.empty():
+                        continue
+                    self._exiting = True
+                    self.log_info("No tasks to configure. Exit thread.")
+                    return
 
             # stop the thread if the stop method has been called
             if self._stop_thread:
