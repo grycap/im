@@ -306,6 +306,7 @@ class InfrastructureList():
                     return "", []
                 if elem.get("username"):
                     user = elem.get("username")
+
                     def escape_like(value):
                         return value.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
