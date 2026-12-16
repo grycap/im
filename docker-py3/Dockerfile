@@ -9,7 +9,7 @@ LABEL description="Container image to run the IM service. (http://www.grycap.upv
 EXPOSE 8800
 
 # Ensure system is up to date with mandatory python packages installed
-RUN apt-get update && apt-get install --no-install-recommends -y patch wget python3 openssh-client sshpass vim libmysqlclient24 python3-mysqldb && \
+RUN apt-get update && apt-get install --no-install-recommends -y ca-certificates patch wget python3 openssh-client sshpass vim libmysqlclient24 python3-mysqldb && \
      apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* && rm -rf ~/.cache/
 
 # Install IM
@@ -26,6 +26,10 @@ RUN mkdir /etc/im
 RUN mkdir /var/log/im
 RUN wget https://raw.githubusercontent.com/grycap/im/v${VERSION}/etc/im.cfg -O /etc/im/im.cfg
 RUN wget https://raw.githubusercontent.com/grycap/im/v${VERSION}/etc/logging.conf -O /etc/im/logging.conf
+
+# Trust the TR-Grid CA 2024 used by some OIDC issuers
+COPY tr-grid-ca-2024.crt /usr/local/share/ca-certificates/tr-grid-ca-2024.crt
+RUN update-ca-certificates
 
 # Copy a ansible.cfg with correct minimum values
 COPY ansible.cfg /etc/ansible/ansible.cfg

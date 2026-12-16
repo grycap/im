@@ -65,7 +65,7 @@ class TestUpCloudConnector(TestCloudConnectorBase):
         connector = self.get_connector()
         connector.get_client(auth)
 
-        client_cls.assert_called_once_with(base_url="https://api.upcloud.com/1.3", verify=False,
+        client_cls.assert_called_once_with(base_url="https://api.upcloud.com/1.3", verify=True,
                                            log_debug=ANY,
                                            username="user", password="secret")
 
@@ -82,7 +82,7 @@ class TestUpCloudConnector(TestCloudConnectorBase):
 
         self.get_connector().get_client(auth)
 
-        client_cls.assert_called_once_with(base_url="https://api.upcloud.com/1.3", verify=False,
+        client_cls.assert_called_once_with(base_url="https://api.upcloud.com/1.3", verify=True,
                                            log_debug=ANY,
                                            token="api-token")
 

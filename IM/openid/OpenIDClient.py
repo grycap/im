@@ -28,7 +28,7 @@ class OpenIDClient(object):
     DEFAULT_TIMEOUT = 10
 
     @staticmethod
-    def get_openid_configuration(iss, verify_ssl=False):
+    def get_openid_configuration(iss, verify_ssl=True):
         try:
             if iss in OpenIDClient.ISSUER_CONFIG_CACHE:
                 return OpenIDClient.ISSUER_CONFIG_CACHE[iss]
@@ -44,14 +44,14 @@ class OpenIDClient(object):
             return {"error": str(ex)}
 
     @staticmethod
-    def get_user_info_request(token, verify_ssl=False):
+    def get_user_info_request(token, verify_ssl=True):
         """
         Get a the user info from a token
         """
         try:
             decoded_token = JWT().get_info(token)
             headers = {'Authorization': 'Bearer %s' % token}
-            conf = OpenIDClient.get_openid_configuration(decoded_token['iss'], verify_ssl=False)
+            conf = OpenIDClient.get_openid_configuration(decoded_token['iss'], verify_ssl=verify_ssl)
             resp = requests.request("GET", conf["userinfo_endpoint"], verify=verify_ssl,
                                     headers=headers, timeout=OpenIDClient.DEFAULT_TIMEOUT)
             if resp.status_code != 200:
@@ -61,7 +61,7 @@ class OpenIDClient(object):
             return False, str(ex)
 
     @staticmethod
-    def get_token_introspection(token, issuer, client_id, client_secret, verify_ssl=False):
+    def get_token_introspection(token, issuer, client_id, client_secret, verify_ssl=True):
         """
         Get token introspection
         """

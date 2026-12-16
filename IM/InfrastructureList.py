@@ -306,13 +306,17 @@ class InfrastructureList():
                     return "", []
                 if elem.get("username"):
                     user = elem.get("username")
+
+                    def escape_like(value):
+                        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+
                     if IM.InfrastructureInfo.InfrastructureInfo.OPENID_USER_PREFIX in user:
-                        clauses.append("(auth like %s)")
-                        params.append('%%"%s"%%' % elem.get("username"))
+                        clauses.append("(auth like %s escape '!')")
+                        params.append('%%"%s"%%' % escape_like(elem.get("username")))
                     else:
-                        clauses.append("(auth like %s and auth like %s)")
-                        params.append('%%"%s"%%' % elem.get("username"))
-                        params.append('%%"%s"%%' % elem.get("password"))
+                        clauses.append("(auth like %s escape '!' and auth like %s escape '!')")
+                        params.append('%%"%s"%%' % escape_like(elem.get("username")))
+                        params.append('%%"%s"%%' % escape_like(elem.get("password")))
 
         return " or ".join(clauses), params
 

@@ -186,9 +186,9 @@ Default Virtual Machine Options
 
 .. confval:: VERIFI_SSL 
 
-   Verify SSL hosts in CloudConnectors connections If you set it to True you must assure
-   the CA certificates are installed correctly
-   The default value is ``False``.
+   Verify SSL certificates in CloudConnector, Vault, and OIDC connections. If enabled,
+   ensure the required CA certificates are installed correctly.
+   The default value is ``True``.
 
 .. _options-ctxt:
 

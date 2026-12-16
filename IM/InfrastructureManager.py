@@ -1352,7 +1352,7 @@ class InfrastructureManager:
                                                                           Config.OIDC_ISSUERS[0],
                                                                           Config.OIDC_CLIENT_ID,
                                                                           Config.OIDC_CLIENT_SECRET,
-                                                                          Config.VERIFI_SSL)
+                                                                          verify_ssl=Config.VERIFI_SSL)
             if not success or not decoded_token.get("active", False):
                 raise InvaliddUserException("Invalid InfrastructureManager credentials. "
                                             "Invalid token or Client credentials.")
@@ -1363,7 +1363,7 @@ class InfrastructureManager:
                 raise InvaliddUserException("Invalid InfrastructureManager credentials. Issuer not accepted.")
 
             # Now try to get user info
-            success, userinfo = OpenIDClient.get_user_info_request(token, Config.VERIFI_SSL)
+            success, userinfo = OpenIDClient.get_user_info_request(token, verify_ssl=Config.VERIFI_SSL)
             if not success:
                 raise InvaliddUserException("Invalid InfrastructureManager credentials. %s." % userinfo)
 
@@ -1409,7 +1409,7 @@ class InfrastructureManager:
         if not userinfo:
             try:
                 # Now try to get user info
-                success, userinfo = OpenIDClient.get_user_info_request(token, Config.VERIFI_SSL)
+                success, userinfo = OpenIDClient.get_user_info_request(token, verify_ssl=Config.VERIFI_SSL)
             except Exception as ex:
                 InfrastructureManager.logger.warning("Error trying to get user info from OIDC auth token: %s" % str(ex))
 
