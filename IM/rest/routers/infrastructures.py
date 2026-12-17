@@ -31,7 +31,7 @@ from IM import get_ex_error
 from IM.tosca.Tosca import Tosca
 from IM.rest.models import InfrastructureState, UriList, Uri, Deployment
 from IM.rest import STANDARD_RESPONSES, DELETE_RESPONSES
-from IM.rest.routers import (get_auth_header, get_media_type, format_output,
+from IM.rest.routers import (get_auth_header, authenticate_request, get_media_type, format_output,
                              parse_auth, return_error, parse_deployment, run_blocking)
 
 logger = logging.getLogger('InfrastructureManager')
@@ -72,10 +72,10 @@ async def get_infrastructure_list(
              responses=STANDARD_RESPONSES)
 async def create_infrastructure(
     request: Request,
+    auth: Authentication = Depends(authenticate_request),
     deployment: Deployment = Depends(parse_deployment),
     async_call: bool = Query(False, alias="async"),
-    dry_run: bool = Query(False),
-    auth: Authentication = Depends(get_auth_header)
+    dry_run: bool = Query(False)
 ):
     """Create new infrastructure"""
     try:
@@ -271,9 +271,9 @@ async def get_infrastructure_property(
 async def add_resource(
     request: Request,
     infid: str,
+    auth: Authentication = Depends(authenticate_request),
     deployment: Deployment = Depends(parse_deployment),
-    context: bool = Query(True),
-    auth: Authentication = Depends(get_auth_header)
+    context: bool = Query(True)
 ):
     """Add resources to infrastructure"""
     try:
@@ -339,9 +339,9 @@ async def add_resource(
 async def reconfigure_infrastructure(
     request: Request,
     infid: str,
+    auth: Authentication = Depends(authenticate_request),
     deployment: Deployment = Depends(parse_deployment),
-    vm_list: Optional[str] = Query(None),
-    auth: Authentication = Depends(get_auth_header)
+    vm_list: Optional[str] = Query(None)
 ):
     """Reconfigure infrastructure"""
     try:
@@ -412,8 +412,8 @@ async def change_infrastructure_auth(
     request: Request,
     infid: str,
     overwrite: bool = Query(False),
-    new_auth: Authentication = Depends(parse_auth),
-    auth: Authentication = Depends(get_auth_header)
+    auth: Authentication = Depends(authenticate_request),
+    new_auth: Authentication = Depends(parse_auth)
 ):
     """Change infrastructure authorization"""
     try:
@@ -503,8 +503,8 @@ async def alter_vm(
     request: Request,
     infid: str,
     vmid: str,
-    deployment: Deployment = Depends(parse_deployment),
-    auth: Authentication = Depends(get_auth_header)
+    auth: Authentication = Depends(authenticate_request),
+    deployment: Deployment = Depends(parse_deployment)
 ):
     """Alter VM"""
     try:
@@ -593,7 +593,10 @@ async def get_vm_property(
 
             vm = get_bootstrap_vm(sel_inf, int(vmid))
             if step == 1:
-                info = SSHBootstrap.issue_script(str(request.base_url), vm) if vm is not None else None
+                from IM.rest.REST import RESTServer
+                if vm is not None and not RESTServer.REST_URL:
+                    raise HTTPException(status_code=503, detail="Reverse SSH bootstrap URL is not configured")
+                info = SSHBootstrap.issue_script(RESTServer.REST_URL, vm) if vm is not None else None
             elif step == 2:
                 info = await run_blocking(get_reverse_ssh_command, sel_inf, vm)
             else:

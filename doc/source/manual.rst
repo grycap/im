@@ -251,6 +251,19 @@ REST API
    IP address where REST API is available.
    The default value is 0.0.0.0 (all the IPs).
 
+.. confval:: REST_PUBLIC_URL
+
+   Canonical externally reachable HTTPS URL of the IM REST API, including any
+   reverse-proxy path (for example, ``https://im.example.org/im/``). It is used
+   to generate VM reverse SSH bootstrap requests and is never inferred from
+   incoming request headers. Leave empty to disable reverse SSH bootstrap URL
+   generation. The default value is empty.
+
+.. confval:: REST_MAX_REQUEST_BODY
+
+   Maximum request body size accepted by the REST API, in bytes. Larger bodies
+   are rejected with HTTP 413. The default value is 10485760 (10 MiB).
+
 .. confval:: REST_ROOT_PATH
 
    Root path of the REST API. It is useful if you want to use a reverse

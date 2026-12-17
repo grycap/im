@@ -22,13 +22,13 @@ from functools import partial
 from typing import List, Optional
 
 import anyio
-from fastapi import Request, Response, HTTPException, Security, Header
+from fastapi import Request, Response, HTTPException, Security, Header, Depends
 from fastapi.responses import PlainTextResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 
-from IM.rest.REST import RESTServer
 from IM.auth import Authentication
 from IM.config import Config
+from IM.InfrastructureManager import InfrastructureManager, InvaliddUserException
 from IM.tosca.Tosca import Tosca
 from radl.radl_json import dump_radl as dump_radl_json, parse_radl as parse_radl_json, featuresToSimple, radlToSimple
 from radl.radl_parse import parse_radl
@@ -105,10 +105,6 @@ def get_auth_header(request: Request, credentials: Optional[str] = Security(secu
     replacing the new line chars.
     """
 
-    # Initialize REST_URL
-    if not RESTServer.REST_URL:
-        RESTServer.REST_URL = str(request.base_url)
-
     if not credentials:
         raise HTTPException(status_code=401, detail="No authentication data provided")
 
@@ -161,6 +157,14 @@ def get_auth_header(request: Request, credentials: Optional[str] = Security(secu
         auth_list = [item for item in auth_list if item.get("type") != "InfrastructureManager"]
         auth_list.extend(provider_auth)
     return Authentication(auth_list)
+
+
+async def authenticate_request(auth: Authentication = Depends(get_auth_header)) -> Authentication:
+    """Validate IM credentials before parsing potentially expensive request bodies."""
+    try:
+        return await run_blocking(InfrastructureManager.check_auth_data, auth)
+    except InvaliddUserException as ex:
+        raise HTTPException(status_code=401, detail=str(ex)) from ex
 
 
 def format_output_json(res, field_name=None, list_field_name=None):
@@ -249,7 +253,7 @@ def return_error(request: Request, code: int, msg: str):
         return PlainTextResponse(content=msg, status_code=code)
 
 
-async def parse_deployment(request: Request) -> Deployment:
+async def parse_deployment(request: Request, auth: Authentication = Depends(authenticate_request)) -> Deployment:
     """Parse the body of the request to get the RADL and TOSCA data"""
     content_type = get_media_type(request, "Content-Type") or ["text/plain"]
     raw = (await request.body()).decode("utf-8")
@@ -275,7 +279,7 @@ async def parse_deployment(request: Request) -> Deployment:
     return Deployment(radl_data=radl_data, tosca_data=tosca_data)
 
 
-async def parse_auth(request: Request) -> Authentication:
+async def parse_auth(request: Request, auth: Authentication = Depends(authenticate_request)) -> Authentication:
     content_type = get_media_type(request, 'Content-Type') or ["application/json"]
 
     if "application/json" in content_type:
@@ -285,6 +289,8 @@ async def parse_auth(request: Request) -> Authentication:
             if "type" not in auth_dict:
                 auth_dict["type"] = "InfrastructureManager"
             return Authentication([auth_dict])
+        except HTTPException:
+            raise
         except Exception as ex:
             raise HTTPException(status_code=400, detail=f"Error parsing auth data: {ex}") from ex
     else:

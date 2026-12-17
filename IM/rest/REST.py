@@ -19,14 +19,15 @@ import uvicorn
 
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from IM.config import Config
 
 
 logger = logging.getLogger('InfrastructureManager')
 
-app = FastAPI(title="Infrastructure Manager API", version="2.0", docs_url="/",
-              root_path=Config.REST_ROOT_PATH if Config.REST_ROOT_PATH != "/" else '')
+app = FastAPI(title="Infrastructure Manager API", version="2.0", docs_url="/")
+app.add_middleware(RequestBodyLimitMiddleware, max_body_size=Config.REST_MAX_REQUEST_BODY)
 
 # Configure CORS
 if Config.ENABLE_CORS:
@@ -41,7 +42,8 @@ if Config.ENABLE_CORS:
 
 class RESTServer():
 
-    REST_URL: str = ''
+    # Canonical externally reachable URL; never derive this from request headers.
+    REST_URL: str = Config.REST_PUBLIC_URL
 
     def __init__(self, host: str, port: int):
         self.host = host
@@ -54,6 +56,7 @@ class RESTServer():
             app=app,
             host=self.host,
             port=self.port,
+            root_path=Config.REST_ROOT_PATH if Config.REST_ROOT_PATH != "/" else '',
             ssl_keyfile=Config.REST_SSL_KEYFILE if Config.REST_SSL else None,
             ssl_certfile=Config.REST_SSL_CERTFILE if Config.REST_SSL else None,
             ssl_ca_certs=Config.REST_SSL_CA_CERTS if Config.REST_SSL else None,

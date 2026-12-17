@@ -1576,7 +1576,8 @@ class InfrastructureManager:
                 raise InvaliddUserException("No username nor token for the InfrastructureManager.")
 
         # Now check if we need to get credentials from vault
-        auth = InfrastructureManager.get_auth_from_vault(auth)
+        # Disabled for now, as it is not need and it be a security risk
+        # auth = InfrastructureManager.get_auth_from_vault(auth)
         # or generate EGI auth from EGIIS
         auth = InfrastructureManager.gen_auth_from_egiis(auth)
         # or translate EGI auth to OST auth
