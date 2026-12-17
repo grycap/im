@@ -77,8 +77,8 @@ class SSHBootstrap:
             done
             exit 1
         ''').strip()
-        return (script.replace('@TTL@', str(TOKEN_TTL))
-                    .replace('@SCHEME@', AUTH_SCHEME)
+        return (script.replace('@TTL@', str(SSHBootstrap.TOKEN_TTL))
+                    .replace('@SCHEME@', SSHBootstrap.AUTH_SCHEME)
                     .replace('@TOKEN@', token)
                     .replace('@URL@', url)
                     .replace('@PORT@', str(vm.getSSHReversePort())))
