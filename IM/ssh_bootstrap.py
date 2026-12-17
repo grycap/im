@@ -61,8 +61,9 @@ class SSHBootstrap:
                                 install -d -m 700 /var/lib/im && \\
                                     install -m 700 "$tmp" /var/lib/im/reverse_ssh.sh || exit 1
                                 sh /var/lib/im/reverse_ssh.sh || exit 1
-                                echo "*/1 * * * * root pgrep -f '[s]sh -N -R @PORT@:' >/dev/null || sh /var/lib/im/reverse_ssh.sh" \\
-                                    > /etc/cron.d/reverse_ssh
+                                cron_entry="*/1 * * * * root pgrep -f '[s]sh -N -R @PORT@:'"
+                                cron_entry="$cron_entry >/dev/null || sh /var/lib/im/reverse_ssh.sh"
+                                printf '%s\\n' "$cron_entry" > /etc/cron.d/reverse_ssh
                                 exit $?
                                 ;;
                         esac
@@ -77,11 +78,13 @@ class SSHBootstrap:
             done
             exit 1
         ''').strip()
-        return (script.replace('@TTL@', str(SSHBootstrap.TOKEN_TTL))
-                    .replace('@SCHEME@', SSHBootstrap.AUTH_SCHEME)
-                    .replace('@TOKEN@', token)
-                    .replace('@URL@', url)
-                    .replace('@PORT@', str(vm.getSSHReversePort())))
+        return (
+            script.replace('@TTL@', str(SSHBootstrap.TOKEN_TTL))
+            .replace('@SCHEME@', SSHBootstrap.AUTH_SCHEME)
+            .replace('@TOKEN@', token)
+            .replace('@URL@', url)
+            .replace('@PORT@', str(vm.getSSHReversePort()))
+        )
 
     @staticmethod
     def valid_token(token, inf_id, vm_id, vm=None, consume=False):
@@ -101,4 +104,3 @@ class SSHBootstrap:
             if consume:
                 del SSHBootstrap._tokens[digest]
             return True
-
