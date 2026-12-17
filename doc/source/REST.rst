@@ -395,6 +395,30 @@ GET ``http://imserver.com/infrastructures/<infId>/vms/<vmId>/<property_name>``
       "<property_name>": "<property_value>"
     }
 
+**Reverse SSH bootstrap**
+
+New private VMs that use reverse SSH through cloud-init or OpenNebula receive a
+bootstrap script, not the infrastructure owner's IM credentials. An authorized
+IM user can also obtain a fresh script with
+``GET /infrastructures/<infId>/vms/<creationVmId>/command?step=1``.
+The authenticated ``GET`` with ``step=2`` remains available for existing clients.
+Use the VM creation ID, which can differ from its current inventory ID.
+
+The script sends ``POST /infrastructures/<infId>/vms/<creationVmId>/command``
+with ``Authorization: IM-SSH-Bootstrap <token>``. The token can only be used
+for this VM's command. It expires after two hours. A ``wait`` response does not
+consume the token; sending the SSH command or ``true`` (no tunnel needed) does.
+Missing credentials return 401; invalid, expired or spent tokens return 403.
+Tokens are kept only in the issuing IM process: route requests to that process
+(including in HA deployments). If it restarts, the VM is reloaded from storage,
+or the successful response is lost, obtain and run a fresh script.
+
+Use HTTPS with a certificate trusted by the guest. The bootstrap script does
+not disable TLS verification. The reconnect job runs the locally saved SSH
+command; it does not call the REST API. This change does not remove old IM
+credentials from scripts, user data or logs of existing deployments. Rotate
+those credentials and regenerate affected bootstrap artifacts as needed.
+
 DELETE ``http://imserver.com/infrastructures/<infId>/vms/<vmId>``
    :input fields: ``context`` (optional)
    :Response Content-type: text/plain

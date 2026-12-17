@@ -1128,17 +1128,11 @@ class VirtualMachine(LoggerMixin):
 
     def get_boot_curl_commands(self):
         from IM.rest.REST import RESTServer
-        rest_url = RESTServer.REST_URL if RESTServer.REST_URL else ""
-        url = (rest_url.rstrip('/') + '/infrastructures/' + str(self.inf.id) + '/vms/' +
-               str(self.creation_im_id) + '/command')
-        auth = self.inf.auth.getAuthInfo("InfrastructureManager")[0]
-        if 'token' in auth:
-            imauth = "token = %s" % auth['token']
-        else:
-            imauth = "username = %s; password = %s" % (auth['username'], auth['password'])
-        command = ('curl -s --insecure -H "Authorization: type = InfrastructureManager; %s" '
-                   '-H "Accept: text/plain" %s' % (imauth, url))
-        return [command + " | bash &"]
+        from IM.ssh_bootstrap import SSHBootstrap
+        if not RESTServer.REST_URL:
+            return []
+        script = SSHBootstrap.issue_script(RESTServer.REST_URL, self)
+        return [f"( {script} ) &"]
 
     def getSSHReversePort(self):
         return self.SSH_REVERSE_BASE_PORT + int(self.creation_im_id)

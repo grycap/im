@@ -19,6 +19,7 @@ Class to contact with an OpenID server
 import requests
 import requests.auth
 import time
+from urllib.parse import urlsplit
 from .JWT import JWT
 
 
@@ -28,18 +29,50 @@ class OpenIDClient(object):
     DEFAULT_TIMEOUT = 10
 
     @staticmethod
+    def _validate_issuer_url(url):
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("OIDC issuer must be an absolute HTTPS URL")
+        if parsed.query or parsed.fragment:
+            raise ValueError("OIDC issuer URL must not contain query or fragment")
+        return parsed
+
+    @staticmethod
+    def _validate_endpoint(url, issuer_origin):
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("OIDC endpoint must be an absolute HTTPS URL")
+        if parsed.fragment:
+            raise ValueError("OIDC endpoint URL must not contain a fragment")
+        endpoint_origin = (parsed.scheme, parsed.hostname, parsed.port or 443)
+        if endpoint_origin != issuer_origin:
+            raise ValueError("OIDC endpoint must use the configured issuer HTTPS origin")
+        return url
+
+    @staticmethod
     def get_openid_configuration(iss, verify_ssl=True):
         try:
-            if iss in OpenIDClient.ISSUER_CONFIG_CACHE:
-                return OpenIDClient.ISSUER_CONFIG_CACHE[iss]
-            url = "%s/.well-known/openid-configuration" % iss
-            resp = requests.request("GET", url, verify=verify_ssl, timeout=OpenIDClient.DEFAULT_TIMEOUT)
+            issuer = OpenIDClient._validate_issuer_url(iss)
+            cache_key = (iss, verify_ssl)
+            if cache_key in OpenIDClient.ISSUER_CONFIG_CACHE:
+                return OpenIDClient.ISSUER_CONFIG_CACHE[cache_key]
+            url = "%s/.well-known/openid-configuration" % iss.rstrip("/")
+            resp = requests.request("GET", url, verify=verify_ssl, timeout=OpenIDClient.DEFAULT_TIMEOUT,
+                                    allow_redirects=False)
             if resp.status_code != 200:
                 return {"error": "Code: %d. Message: %s." % (resp.status_code, resp.text)}
-            # Only store currently needed data
-            OpenIDClient.ISSUER_CONFIG_CACHE[iss] = {"userinfo_endpoint": resp.json()["userinfo_endpoint"],
-                                                     "introspection_endpoint": resp.json()["introspection_endpoint"]}
-            return resp.json()
+            metadata = resp.json()
+            if metadata.get("issuer") != iss:
+                return {"error": "OIDC discovery issuer does not match the requested issuer"}
+            issuer_origin = (issuer.scheme, issuer.hostname, issuer.port or 443)
+            for name in ("userinfo_endpoint", "introspection_endpoint"):
+                metadata[name] = OpenIDClient._validate_endpoint(metadata[name], issuer_origin)
+            # Cache only validated endpoints.
+            OpenIDClient.ISSUER_CONFIG_CACHE[cache_key] = {
+                "userinfo_endpoint": metadata["userinfo_endpoint"],
+                "introspection_endpoint": metadata["introspection_endpoint"]
+            }
+            return metadata
         except Exception as ex:
             return {"error": str(ex)}
 

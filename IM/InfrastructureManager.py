@@ -1370,11 +1370,12 @@ class InfrastructureManager:
         # Now check the audience
         if Config.OIDC_AUDIENCE:
             if 'aud' in decoded_token and decoded_token['aud']:
-                found = False
-                for aud in decoded_token['aud'].split(","):
-                    if aud == Config.OIDC_AUDIENCE:
-                        found = True
-                        break
+                audiences = decoded_token['aud']
+                if isinstance(audiences, str):
+                    audiences = audiences.split(",")
+                elif not isinstance(audiences, (list, tuple, set)):
+                    audiences = []
+                found = Config.OIDC_AUDIENCE in audiences
                 if found:
                     InfrastructureManager.logger.debug("Audience %s successfully checked." % Config.OIDC_AUDIENCE)
                 else:
@@ -1397,8 +1398,11 @@ class InfrastructureManager:
 
         if Config.OIDC_GROUPS:
             # Get user groups from any of the possible fields
-            user_groups = decoded_token.get(Config.OIDC_GROUPS_CLAIM,
-                                            userinfo.get(Config.OIDC_GROUPS_CLAIM, []))
+            user_groups = decoded_token.get(Config.OIDC_GROUPS_CLAIM)
+            if user_groups is None and isinstance(userinfo, dict):
+                user_groups = userinfo.get(Config.OIDC_GROUPS_CLAIM, [])
+            if user_groups is None:
+                user_groups = []
 
             if not set(Config.OIDC_GROUPS).issubset(user_groups):
                 raise InvaliddUserException("Invalid InfrastructureManager credentials. " +
@@ -1414,6 +1418,11 @@ class InfrastructureManager:
                 InfrastructureManager.logger.warning("Error trying to get user info from OIDC auth token: %s" % str(ex))
 
         if userinfo:
+            token_sub = decoded_token.get("sub")
+            userinfo_sub = userinfo.get("sub")
+            if token_sub and userinfo_sub and token_sub != userinfo_sub:
+                raise InvaliddUserException("Invalid InfrastructureManager credentials. UserInfo subject "
+                                            "does not match token subject.")
             # convert to username to use it in the rest of the IM
             username = str(userinfo.get("preferred_username",
                                         userinfo.get("name",

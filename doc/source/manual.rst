@@ -330,7 +330,21 @@ NETWORK OPTIONS
    IM considers IPs not in these subnets as Public IPs.
    It must be a coma separated string of the network definitions (using CIDR) (without spaces).
    The default value is ``'10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,192.0.0.0/24,169.254.0.0/16,100.64.0.0/10,198.18.0.0/15'``.
-   
+
+SSH REVERSE TUNNELS OPTIONS
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. confval:: SSH_REVERSE_TUNNELS
+
+   If ``True`` the IM will use SSH reverse tunnels to access the VMs in case of NAT or firewall restrictions.
+   The default value is ``False``.
+
+.. confval:: SSH_BOOTSTRAP_TOKEN_TTL
+
+   Lifetime in seconds of one-time tokens used by the reverse SSH bootstrap.
+   The generated VM script uses the same value as its polling deadline.
+   The default value is 3600.
+
 HA MODE OPTIONS
 ^^^^^^^^^^^^^^^
 

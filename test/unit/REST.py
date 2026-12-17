@@ -19,10 +19,13 @@
 import anyio
 import asyncio
 import os
+import re
 import time
 import unittest
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Barrier
 from mock import patch, MagicMock
 from IM.InfrastructureInfo import InfrastructureInfo
 from IM.auth import Authentication
@@ -672,7 +675,7 @@ class TestREST(unittest.TestCase):
     @patch("IM.InfrastructureManager.InfrastructureManager.get_infrastructure")
     @patch("IM.InfrastructureManager.InfrastructureManager.check_auth_data")
     def test_commands(self, check_auth_data, get_infrastructure, SSH):
-        """Test REST StopInfrastructure."""
+        """Test authenticated and one-time reverse SSH command delivery."""
         headers = {"AUTHORIZATION": ("type = InfrastructureManager; username = user; password = pass\\n"
                                      "id = one; type = OpenNebula; host = onedock.i3m.upv.es:2633; "
                                      "username = user; password = pass")}
@@ -681,54 +684,6 @@ class TestREST(unittest.TestCase):
         inf.id = "1"
         inf.auth = Authentication([{'type': 'InfrastructureManager', 'username': 'user', 'password': 'pass'}])
         get_infrastructure.return_value = inf
-
-        res = self.client.get('/infrastructures/1/vms/1/command?step=1', headers=headers)
-        auth_str = "Authorization: type = InfrastructureManager; username = user; password = pass"
-        url = "http://testserver/infrastructures/1/vms/1/command?step=2"
-        ps_command = "ps aux | grep -v grep | grep 'ssh -N -R'"
-        expected_res = """
-        res="wait"
-        while [ "$res" == "wait" ]
-        do
-            res=`curl --insecure -s -H "%s" -H "Accept: text/plain" %s`
-            if [ "$res" != "wait" ]
-            then
-            echo "$res" > /var/tmp/reverse_ssh.sh
-            chmod a+x /var/tmp/reverse_ssh.sh
-            /var/tmp/reverse_ssh.sh
-            if [ "$res" != "true" ]
-            then
-                echo "*/1 * * * * root %s || /var/tmp/reverse_ssh.sh" > /etc/cron.d/reverse_ssh
-            fi
-            else
-            sleep 20
-            fi
-        done""" % (auth_str, url, ps_command)
-        self.assertEqual(res.text, expected_res)
-
-        inf.auth = Authentication([{'type': 'InfrastructureManager', 'token': 'token'}])
-        res = self.client.get('/infrastructures/1/vms/1/command?step=1', headers=headers)
-        auth_str = "Authorization: type = InfrastructureManager; token = token"
-        url = "http://testserver/infrastructures/1/vms/1/command?step=2"
-        expected_res = """
-        res="wait"
-        while [ "$res" == "wait" ]
-        do
-            res=`curl --insecure -s -H "%s" -H "Accept: text/plain" %s`
-            if [ "$res" != "wait" ]
-            then
-            echo "$res" > /var/tmp/reverse_ssh.sh
-            chmod a+x /var/tmp/reverse_ssh.sh
-            /var/tmp/reverse_ssh.sh
-            if [ "$res" != "true" ]
-            then
-                echo "*/1 * * * * root %s || /var/tmp/reverse_ssh.sh" > /etc/cron.d/reverse_ssh
-            fi
-            else
-            sleep 20
-            fi
-        done""" % (auth_str, url, ps_command)
-        self.assertEqual(res.text, expected_res)
 
         radl_master = parse_radl("""
             network publica (outbound = 'yes')
@@ -810,6 +765,65 @@ class TestREST(unittest.TestCase):
         expected_res = ('sshpass -pyoyoyo ssh -N -R 20002:localhost:22 -p 22 -o "UserKnownHostsFile=/dev/null"'
                         ' -o "StrictHostKeyChecking=no" ubuntu@8.8.8.8 &')
         self.assertEqual(res.text, expected_res)
+
+        path = '/infrastructures/1/vms/2/command'
+        self.assertEqual(self.client.get(path).status_code, 401)
+        res = self.client.get(path + '?step=1', headers=headers)
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn('InfrastructureManager', res.text)
+        self.assertNotIn('password =', res.text)
+        self.assertNotIn('--insecure', res.text)
+        self.assertIn('http://testserver' + path, res.text)
+        token_pattern = r'Authorization: (IM-SSH-Bootstrap [0-9a-f]{64})'
+        token_header = {"Authorization": re.findall(token_pattern, res.text)[0]}
+
+        with patch('IM.InfrastructureList.InfrastructureList.get_infrastructure', return_value=inf):
+            self.assertEqual(self.client.post(path).status_code, 401)
+            self.assertEqual(self.client.post(path.replace('/vms/2', '/vms/1'), headers=token_header).status_code, 403)
+            self.assertEqual(self.client.post(path.replace('/1/', '/3/'), headers=token_header).status_code, 403)
+            replacement = VirtualMachine(inf, None, None, radl_vm2, radl_vm2, im_id=2)
+            inf.vm_list[-1] = replacement
+            self.assertEqual(self.client.post(path, headers=token_header).status_code, 403)
+            inf.vm_list[-1] = vm2
+            ssh.test_connectivity.return_value = False
+            self.assertEqual(self.client.post(path, headers=token_header).text, 'wait')
+            ssh.test_connectivity.return_value = True
+            self.assertEqual(self.client.post(path, headers={**token_header, 'Accept': 'image/png'}).status_code, 415)
+            res = self.client.post(path, headers=token_header)
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.text, expected_res)
+            self.assertEqual(res.headers['Cache-Control'], 'no-store')
+            self.assertEqual(self.client.post(path, headers=token_header).status_code, 403)
+
+            inf.auth = Authentication([{'type': 'InfrastructureManager', 'token': 'reusable-oidc-token'}])
+            with patch('IM.rest.REST.RESTServer.REST_URL', 'https://im.example/im/'):
+                boot_command, = vm1.get_boot_curl_commands()
+            self.assertNotIn('reusable-oidc-token', boot_command)
+            self.assertIn('https://im.example/im/infrastructures/1/vms/1/command', boot_command)
+            boot_header = {"Authorization": re.findall(token_pattern, boot_command)[0]}
+            direct_path = '/infrastructures/1/vms/1/command'
+            res = self.client.post(direct_path, headers={**boot_header, 'Accept': 'application/json'})
+            self.assertEqual(res.json(), {'command': 'true'})
+            self.assertEqual(self.client.post(direct_path, headers=boot_header).status_code, 403)
+
+            with patch('IM.ssh_bootstrap.monotonic', return_value=0) as clock:
+                expired_script = self.client.get(path, headers=headers).text
+                clock.return_value = 7200
+                expired = {"Authorization": re.findall(token_pattern, expired_script)[0]}
+                self.assertEqual(self.client.post(path, headers=expired).status_code, 403)
+
+            race_script = self.client.get(path, headers=headers).text
+            racing = {"Authorization": re.findall(token_pattern, race_script)[0]}
+            barrier = Barrier(2, timeout=5)
+
+            def connectivity(**kwargs):
+                barrier.wait()
+                return True
+
+            ssh.test_connectivity.side_effect = connectivity
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                statuses = list(pool.map(lambda _: self.client.post(path, headers=racing).status_code, range(2)))
+            self.assertCountEqual(statuses, [200, 403])
 
     def test_GetCloudInfo(self):
         """Test REST GetCloudInfo."""

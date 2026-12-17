@@ -18,13 +18,15 @@ import logging
 
 from typing import Literal, Optional
 
-from fastapi import Request, Response, HTTPException, Query, Depends, APIRouter
+from fastapi import Request, Response, HTTPException, Query, Depends, APIRouter, Header
 
 from IM.InfrastructureInfo import IncorrectVMException, DeletedVMException, IncorrectStateException
+from IM.InfrastructureList import InfrastructureList
 from IM.InfrastructureManager import (InfrastructureManager, DeletedInfrastructureException,
                                       IncorrectInfrastructureException, UnauthorizedUserException,
                                       InvaliddUserException, DisabledFunctionException)
 from IM.auth import Authentication
+from IM.ssh_bootstrap import SSHBootstrap
 from IM import get_ex_error
 from IM.tosca.Tosca import Tosca
 from IM.rest.models import InfrastructureState, UriList, Uri, Deployment
@@ -527,73 +529,46 @@ async def alter_vm(
         return return_error(request, 400, "Error modifying resources: %s" % get_ex_error(ex))
 
 
-def get_command(step, sel_inf, infid, vmid, request):
-    """
-       Get the command to connect to the VM. Step 1 returns a command to launch a reverse ssh,
-       step 2 returns the ssh command to connect to the VM
-    """
-    if step == 1:
-        base_url = str(request.base_url).rstrip('/')
-        url = f"{base_url}/infrastructures/{infid}/vms/{vmid}/command?step=2"
-        auth_info = sel_inf.auth.getAuthInfo("InfrastructureManager")[0]
-        if 'token' in auth_info:
-            imauth = "token = %s" % auth_info['token']
-        else:
-            imauth = "username = %s; password = %s" % (auth_info['username'], auth_info['password'])
-        command = ('curl --insecure -s -H "Authorization: type = InfrastructureManager; %s" '
-                   '-H "Accept: text/plain" %s' % (imauth, url))
+def get_bootstrap_vm(sel_inf, vmid):
+    # The creation ID is available before the VM finishes provisioning.
+    return next((vm for vm in sel_inf.get_vm_list() if str(vm.creation_im_id) == str(vmid)), None)
 
-        ps_command = "ps aux | grep -v grep | grep 'ssh -N -R'"
-        info = """
-        res="wait"
-        while [ "$res" == "wait" ]
-        do
-            res=`%s`
-            if [ "$res" != "wait" ]
-            then
-            echo "$res" > /var/tmp/reverse_ssh.sh
-            chmod a+x /var/tmp/reverse_ssh.sh
-            /var/tmp/reverse_ssh.sh
-            if [ "$res" != "true" ]
-            then
-                echo "*/1 * * * * root %s || /var/tmp/reverse_ssh.sh" > /etc/cron.d/reverse_ssh
-            fi
-            else
-            sleep 20
-            fi
-        done""" % (command, ps_command)
-        logger.debug("Step 1 command: %s" % info)
-    elif step == 2:
-        sel_vm = None
-        for vm in sel_inf.get_vm_list():
-            if vm.creation_im_id == int(vmid):
-                sel_vm = vm
-                break
-        if not sel_vm:
-            logger.warning("Specified vmid in step2 is incorrect!!")
-            info = "wait"
-        else:
-            ssh = sel_vm.get_ssh_ansible_master(retry=False)
-            ssh_ok = False
-            if ssh:
-                ssh_ok = ssh.test_connectivity(time_out=2)
 
-            if ssh_ok:
-                if sel_inf.vm_master and int(vmid) == sel_inf.vm_master.creation_im_id:
-                    logger.debug("Step 2: Is the master do no make ssh command.")
-                    info = "true"
-                else:
-                    if sel_vm.isConnectedWith(sel_inf.vm_master):
-                        logger.debug("Step 2: Is connected with the master do no make ssh command.")
-                        info = "true"
-                    else:
-                        info = sel_vm.get_ssh_command()
-            else:
-                info = "wait"
-    else:
-        info = None
+def get_reverse_ssh_command(sel_inf, vm):
+    if vm is None:
+        return 'wait'
+    ssh = vm.get_ssh_ansible_master(retry=False)
+    if not ssh or not ssh.test_connectivity(time_out=2):
+        return 'wait'
+    if vm is sel_inf.vm_master or vm.isConnectedWith(sel_inf.vm_master):
+        return 'true'
+    return vm.get_ssh_command() or 'wait'
 
-    return info
+
+@router.post("/infrastructures/{infid}/vms/{vmid}/command", tags=["VMs"],
+             summary="Redeem a VM reverse SSH bootstrap token", responses=STANDARD_RESPONSES)
+async def redeem_vm_bootstrap(request: Request, infid: str, vmid: str,
+                              authorization: Optional[str] = Header(None)):
+    scheme, _, token = (authorization or '').partition(' ')
+    if scheme.lower() != SSHBootstrap.AUTH_SCHEME.lower() or not token:
+        raise HTTPException(status_code=401, detail="Reverse SSH bootstrap token required")
+    if not SSHBootstrap.valid_token(token, infid, vmid):
+        raise HTTPException(status_code=403, detail="Invalid or expired reverse SSH bootstrap token")
+
+    sel_inf = await run_blocking(InfrastructureList.get_infrastructure, infid)
+    if sel_inf is None or sel_inf.deleted:
+        raise HTTPException(status_code=404, detail="Infrastructure not found")
+    vm = get_bootstrap_vm(sel_inf, vmid)
+    if vm is not None and (vm.deleting or not SSHBootstrap.valid_token(token, infid, vmid, vm)):
+        raise HTTPException(status_code=403, detail="Invalid or expired reverse SSH bootstrap token")
+    info = await run_blocking(get_reverse_ssh_command, sel_inf, vm)
+    response = format_output(request, info, field_name='command', extra_headers={'Cache-Control': 'no-store'})
+    if vm is not None and info != 'wait':
+        if sel_inf.deleted or vm.deleting or vm is not get_bootstrap_vm(sel_inf, vmid):
+            raise HTTPException(status_code=404, detail="VM no longer available")
+    if not SSHBootstrap.valid_token(token, infid, vmid, vm, consume=(info != 'wait')):
+        raise HTTPException(status_code=403, detail="Invalid or expired reverse SSH bootstrap token")
+    return response
 
 
 @router.get("/infrastructures/{infid}/vms/{vmid}/{prop}",
@@ -616,7 +591,15 @@ async def get_vm_property(
             auth_checked = await run_blocking(InfrastructureManager.check_auth_data, auth)
             sel_inf = await run_blocking(InfrastructureManager.get_infrastructure, infid, auth_checked)
 
-            info = get_command(step, sel_inf, infid, vmid, request)
+            vm = get_bootstrap_vm(sel_inf, int(vmid))
+            if step == 1:
+                info = SSHBootstrap.issue_script(str(request.base_url), vm) if vm is not None else None
+            elif step == 2:
+                info = await run_blocking(get_reverse_ssh_command, sel_inf, vm)
+            else:
+                info = None
+            if info is not None:
+                return format_output(request, info, field_name=prop, extra_headers={'Cache-Control': 'no-store'})
         else:
             info = await run_blocking(InfrastructureManager.GetVMProperty, infid, vmid, prop, auth)
 

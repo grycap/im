@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+from base64 import b64encode
 from defusedxml import xmlrpc
 xmlrpc.monkey_patch()
 
@@ -684,29 +685,33 @@ class OpenNebulaCloudConnector(CloudConnector):
             (public, private) = SSH.keygen()
             system.setValue('disk.0.os.credentials.private_key', private)
 
+        boot_commands = vm.get_boot_curl_commands() if Config.SSH_REVERSE_TUNNELS and not vm.hasPublicNet() else []
         if (private and public) or ConfigOpenNebula.TEMPLATE_CONTEXT or Config.SSH_REVERSE_TUNNELS:
             context = ""
             if private and public:
                 context += 'SSH_PUBLIC_KEY = "%s"' % public
 
             command = ""
-            if Config.SSH_REVERSE_TUNNELS and not vm.hasPublicNet():
-                inst_command = "apt update; apt install -y sshpass curl > /tmp/sshpass.out 2> /tmp/sshpass.err;"
-                inst_command += "yum install sshpass curl -y;"
-                inst_command += "zypper install -y sshpass curl;"
+            if boot_commands:
+                inst_command = "apt update && apt install -y sshpass curl > /tmp/sshpass.out 2> /tmp/sshpass.err || "
+                inst_command += "yum install sshpass curl -y > /tmp/sshpass.out 2> /tmp/sshpass.err || "
+                inst_command += "zypper install -y sshpass curl > /tmp/sshpass.out 2> /tmp/sshpass.err;"
 
-                command = "which sshpass && which curl || %s" % inst_command
-
-                command += vm.get_boot_curl_commands()[0]
+                command = "which sshpass && which curl || ( %s ); " % inst_command
+                command += boot_commands[0]
 
             if vm.getSSHPort() != 22:
                 command += "sed -i '/Port 22/c\\Port %d' /etc/ssh/sshd_config; " % vm.getSSHPort()
                 command += "service sshd restart; "
 
             if command:
+                # OpenNebula context strings cannot contain literal newlines reliably.
+                # Encode the startup script so the template always contains one safe line.
+                encoded_command = b64encode(command.encode('utf-8')).decode('ascii')
+                command = "echo %s | base64 -d | sh" % encoded_command
                 if context:
                     context += ", "
-                context += 'START_SCRIPT = "%s"' % command.replace('"', '\\"')
+                context += 'START_SCRIPT = "%s"' % command
 
             if ConfigOpenNebula.TEMPLATE_CONTEXT:
                 if private and public or Config.SSH_REVERSE_TUNNELS:
@@ -715,7 +720,8 @@ class OpenNebulaCloudConnector(CloudConnector):
             if context:
                 res += 'CONTEXT = [%s]' % context
 
-        self.log_debug("Template: " + res)
+        if not boot_commands:
+            self.log_debug("Template: " + res)
 
         return res
 

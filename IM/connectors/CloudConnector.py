@@ -421,16 +421,13 @@ class CloudConnector(LoggerMixin):
                     return cloud_config
 
         # Only for those VMs with private IP
+        boot_commands = []
         if Config.SSH_REVERSE_TUNNELS and vm and not vm.hasPublicNet():
-            if 'packages' not in cloud_config:
-                cloud_config['packages'] = []
-            cloud_config['packages'].extend(["curl", "sshpass"])
-
-            curl_command = vm.get_boot_curl_commands()
-            if 'runcmd' not in cloud_config:
-                cloud_config['runcmd'] = []
-            cloud_config['runcmd'].append("echo 'Running IM reverse SSH command'")
-            cloud_config['runcmd'].extend(curl_command)
+            boot_commands = vm.get_boot_curl_commands()
+        if boot_commands:
+            cloud_config.setdefault('packages', []).extend(["curl", "sshpass"])
+            cloud_config.setdefault('runcmd', []).append("echo 'Running IM reverse SSH command'")
+            cloud_config['runcmd'].extend(boot_commands)
 
         if vm and vm.getSSHPort() != 22:
             if 'runcmd' not in cloud_config:
@@ -455,7 +452,8 @@ class CloudConnector(LoggerMixin):
             if 'merge_how' not in cloud_config:
                 cloud_config['merge_how'] = 'list(append)+dict(recurse_array,no_replace)+str()'
             res = yaml.safe_dump(cloud_config, default_flow_style=False, width=512)
-            self.log_debug("#cloud-config\n%s" % res)
+            if not boot_commands:
+                self.log_debug("#cloud-config\n%s" % res)
             return "#cloud-config\n%s" % res
         else:
             return None
