@@ -46,6 +46,7 @@ from IM.CloudInfo import CloudInfo
 from IM.connectors.CloudConnector import CloudConnector
 from IM.SSH import SSH
 from IM.InfrastructureInfo import InfrastructureInfo
+from IM.openid.OpenIDClient import OpenIDClient
 
 
 def read_file_as_string(file_name):
@@ -1098,8 +1099,11 @@ configure step2 (
 
         mock_response1 = MagicMock()
         mock_response1.status_code = 200
-        mock_response1.json.return_value = {"introspection_endpoint": "/introspect",
-                                            "userinfo_endpoint": "/userinfo"}
+        mock_response1.json.return_value = {
+            "issuer": "https://iam-test.indigo-datacloud.eu/",
+            "introspection_endpoint": "https://iam-test.indigo-datacloud.eu/introspect",
+            "userinfo_endpoint": "https://iam-test.indigo-datacloud.eu/userinfo"
+        }
         request.return_value = mock_response1
 
         Config.OIDC_ISSUERS = ["https://iam-test.indigo-datacloud.eu/"]
@@ -1121,10 +1125,11 @@ configure step2 (
         Config.OIDC_SCOPES = ["scope1", "scope2"]
         Config.OIDC_CLIENT_ID = "client"
         Config.OIDC_CLIENT_SECRET = "secret"
+        OpenIDClient.ISSUER_CONFIG_CACHE = {}
         response = MagicMock()
         response.status_code = 200
         response.json.return_value = {"scope": "profile scope1", "active": True}
-        request.return_value = response
+        request.side_effect = [mock_response1, response]
         with self.assertRaises(Exception) as ex:
             IM.check_oidc_token(im_auth_aud)
         self.assertEqual(str(ex.exception),

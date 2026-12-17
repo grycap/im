@@ -50,11 +50,37 @@ class TestOpenIDClient(unittest.TestCase):
         self.assertEqual(msg, "Token expired")
 
     @patch('requests.request')
+    def test_discovery_rejects_mismatched_issuer_and_external_endpoints(self, requests):
+        issuer = "https://iam-test.indigo-datacloud.eu/"
+        response = MagicMock()
+        response.status_code = 200
+        response.json.return_value = {
+            "issuer": "https://other.example/",
+            "userinfo_endpoint": "https://iam-test.indigo-datacloud.eu/userinfo",
+            "introspection_endpoint": "https://iam-test.indigo-datacloud.eu/introspect"
+        }
+        requests.return_value = response
+        OpenIDClient.ISSUER_CONFIG_CACHE = {}
+
+        result = OpenIDClient.get_openid_configuration(issuer)
+        self.assertIn("error", result)
+        self.assertFalse(OpenIDClient.ISSUER_CONFIG_CACHE)
+
+        response.json.return_value["issuer"] = issuer
+        response.json.return_value["userinfo_endpoint"] = "https://evil.example/userinfo"
+        result = OpenIDClient.get_openid_configuration(issuer)
+        self.assertIn("error", result)
+        self.assertFalse(OpenIDClient.ISSUER_CONFIG_CACHE)
+
+    @patch('requests.request')
     def test_10_get_user_info_request(self, requests):
         mock_response1 = MagicMock()
         mock_response1.status_code = 200
-        mock_response1.json.return_value = {"introspection_endpoint": "/introspect",
-                                            "userinfo_endpoint": "/userinfo"}
+        mock_response1.json.return_value = {
+            "issuer": "https://iam-test.indigo-datacloud.eu/",
+            "introspection_endpoint": "https://iam-test.indigo-datacloud.eu/introspect",
+            "userinfo_endpoint": "https://iam-test.indigo-datacloud.eu/userinfo"
+        }
         mock_response2 = MagicMock()
         mock_response2.status_code = 200
         user_info = read_file_as_string('../files/iam_user_info.json')
@@ -67,15 +93,19 @@ class TestOpenIDClient(unittest.TestCase):
         self.assertTrue(success)
         self.assertEqual(json.loads(user_info), user_info_resp)
         self.assertEqual(OpenIDClient.ISSUER_CONFIG_CACHE,
-                         {'https://iam-test.indigo-datacloud.eu/': {'introspection_endpoint': '/introspect',
-                                                                    'userinfo_endpoint': '/userinfo'}})
+                         {('https://iam-test.indigo-datacloud.eu/', True):
+                          {'introspection_endpoint': 'https://iam-test.indigo-datacloud.eu/introspect',
+                           'userinfo_endpoint': 'https://iam-test.indigo-datacloud.eu/userinfo'}})
 
     @patch('requests.request')
     def test_20_get_token_introspection(self, requests):
         mock_response1 = MagicMock()
         mock_response1.status_code = 200
-        mock_response1.json.return_value = {"introspection_endpoint": "/introspect",
-                                            "userinfo_endpoint": "/userinfo"}
+        mock_response1.json.return_value = {
+            "issuer": "https://iam-test.indigo-datacloud.eu/",
+            "introspection_endpoint": "https://iam-test.indigo-datacloud.eu/introspect",
+            "userinfo_endpoint": "https://iam-test.indigo-datacloud.eu/userinfo"
+        }
         mock_response2 = MagicMock()
         mock_response2.status_code = 200
         token_info = read_file_as_string('../files/iam_token_info.json')
