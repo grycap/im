@@ -13,7 +13,7 @@ from IM.config import Config
 class SSHBootstrap:
     """Issue and validate one-time credentials for reverse SSH bootstrap."""
     AUTH_SCHEME = 'IM-SSH-Bootstrap'
-    TOKEN_TTL = Config.INF_CACHE_TIME
+    TOKEN_TTL = Config.SSH_BOOTSTRAP_TOKEN_TTL
     _lock = Lock()
     _tokens = {}
 

@@ -89,6 +89,7 @@ class Config:
     OIDC_ISSUERS = []
     OIDC_AUDIENCE = None
     INF_CACHE_TIME = 0
+    SSH_BOOTSTRAP_TOKEN_TTL = 7200
     VMINFO_JSON = False
     OIDC_CLIENT_ID = None
     OIDC_CLIENT_SECRET = None
