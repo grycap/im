@@ -18,6 +18,7 @@
 
 import sys
 import unittest
+from base64 import b64decode
 
 sys.path.append(".")
 sys.path.append("..")
@@ -46,6 +47,33 @@ class TestONEConnector(TestCloudConnectorBase):
         inf.id = "1"
         one_cloud = OpenNebulaCloudConnector(cloud_info, inf)
         return one_cloud
+
+    @patch('IM.connectors.OpenNebula.OpenNebulaCloudConnector.get_networks_template', return_value='')
+    @patch('IM.connectors.OpenNebula.OpenNebulaCloudConnector.get_instance_tags', return_value={})
+    @patch('IM.connectors.OpenNebula.Config.SSH_REVERSE_TUNNELS', True)
+    def test_start_script_is_encoded_in_context(self, *_):
+        radl = radl_parse.parse_radl("""
+            system test (
+                cpu.arch='x86_64' and cpu.count=1 and memory.size=512m and
+                disk.0.image.url='one://server.com/1' and
+                disk.0.os.credentials.username='user' and
+                disk.0.os.credentials.public_key='ssh-rsa public' and
+                disk.0.os.credentials.private_key='private'
+            )
+        """)
+        vm = MagicMock()
+        vm.hasPublicNet.return_value = False
+        vm.get_boot_curl_commands.return_value = ["first line\nsecond line"]
+        vm.getSSHPort.return_value = 22
+        vm.getSSHReversePort.return_value = 20000
+        connector = self.get_one_cloud()
+        template = connector.getONETemplate(radl, {}, Authentication([]), vm)
+
+        encoded_script = template.split('START_SCRIPT = "echo ', 1)[1].split(' | base64 -d | sh"', 1)[0]
+        start_script = template.split('START_SCRIPT = "', 1)[1].split('"', 1)[0]
+        self.assertNotIn("\n", start_script)
+        decoded_script = b64decode(encoded_script).decode()
+        self.assertTrue(decoded_script.endswith("first line\nsecond line"))
 
     @patch('IM.connectors.OpenNebula.ServerProxy')
     def test_05_getONEVersion(self, server_proxy):
