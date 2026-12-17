@@ -1144,7 +1144,7 @@ configure step2 (
 
     @patch('IM.InfrastructureManager.OpenIDClient')
     def test_check_oidc_valid_token(self, openidclient):
-        im_auth = {"token": (self.gen_token())}
+        im_auth = {"token": (self.gen_token(user_sub="sub"))}
 
         user_info = json.loads(read_file_as_string('../files/iam_user_info.json'))
 
@@ -1158,11 +1158,66 @@ configure step2 (
         IM.check_oidc_token(im_auth)
 
         self.assertEqual(im_auth['username'], InfrastructureInfo.OPENID_USER_PREFIX + "micafer")
-        self.assertEqual(im_auth['password'], "https://iam-test.indigo-datacloud.eu/user_sub")
+        self.assertEqual(im_auth['password'], "https://iam-test.indigo-datacloud.eu/sub")
+
+    @patch('IM.InfrastructureManager.OpenIDClient')
+    def test_check_oidc_audience_list(self, openidclient):
+        token = self.gen_token(aud=["client-a", "client-b"], exp=120)
+        openidclient.is_access_token_expired.return_value = False, "Valid Token"
+        openidclient.get_user_info_request.return_value = True, {
+            "sub": "user_sub", "preferred_username": "micafer"
+        }
+        Config.OIDC_ISSUERS = ["https://iam-test.indigo-datacloud.eu/"]
+        Config.OIDC_AUDIENCE = "client-b"
+        Config.OIDC_CLIENT_ID = None
+        Config.OIDC_CLIENT_SECRET = None
+        Config.OIDC_GROUPS = []
+
+        auth = {"token": token}
+        IM.check_oidc_token(auth)
+
+        self.assertEqual(auth["username"], InfrastructureInfo.OPENID_USER_PREFIX + "micafer")
+        Config.OIDC_AUDIENCE = None
+
+    @patch('IM.InfrastructureManager.OpenIDClient')
+    def test_check_oidc_groups_without_userinfo(self, openidclient):
+        token = self.gen_token(exp=120, groups=["member"])
+        openidclient.is_access_token_expired.return_value = False, "Valid Token"
+        openidclient.get_token_introspection.return_value = True, {
+            "active": True, "iss": "https://iam-test.indigo-datacloud.eu/",
+            "sub": "user_sub", "groups": ["member"]
+        }
+        openidclient.get_user_info_request.return_value = True, {"sub": "user_sub"}
+        Config.OIDC_ISSUERS = ["https://iam-test.indigo-datacloud.eu/"]
+        Config.OIDC_AUDIENCE = None
+        Config.OIDC_CLIENT_ID = "client"
+        Config.OIDC_CLIENT_SECRET = "secret"
+        Config.OIDC_GROUPS = ["member"]
+        Config.OIDC_GROUPS_CLAIM = "groups"
+
+        IM.check_oidc_token({"token": token})
+
+        Config.OIDC_GROUPS = []
+        Config.OIDC_CLIENT_ID = None
+        Config.OIDC_CLIENT_SECRET = None
+
+    @patch('IM.InfrastructureManager.OpenIDClient')
+    def test_check_oidc_rejects_mismatched_userinfo_subject(self, openidclient):
+        token = self.gen_token(exp=120, user_sub="token-sub")
+        openidclient.is_access_token_expired.return_value = False, "Valid Token"
+        openidclient.get_user_info_request.return_value = True, {"sub": "userinfo-sub"}
+        Config.OIDC_ISSUERS = ["https://iam-test.indigo-datacloud.eu/"]
+        Config.OIDC_AUDIENCE = None
+        Config.OIDC_CLIENT_ID = None
+        Config.OIDC_CLIENT_SECRET = None
+        Config.OIDC_GROUPS = []
+
+        with self.assertRaisesRegex(Exception, "subject"):
+            IM.check_oidc_token({"token": token})
 
     @patch('IM.InfrastructureManager.OpenIDClient')
     def test_check_oidc_groups(self, openidclient):
-        im_auth = {"token": (self.gen_token())}
+        im_auth = {"token": (self.gen_token(user_sub="sub"))}
 
         user_info = json.loads(read_file_as_string('../files/iam_user_info.json'))
 
@@ -1177,7 +1232,7 @@ configure step2 (
         IM.check_oidc_token(im_auth)
 
         self.assertEqual(im_auth['username'], InfrastructureInfo.OPENID_USER_PREFIX + "micafer")
-        self.assertEqual(im_auth['password'], "https://iam-test.indigo-datacloud.eu/user_sub")
+        self.assertEqual(im_auth['password'], "https://iam-test.indigo-datacloud.eu/sub")
 
         Config.OIDC_GROUPS = ["urn:mace:egi.eu:group:demo.fedcloud.egi.eu:role=INVALID#aai.egi.eu"]
 
@@ -1191,7 +1246,7 @@ configure step2 (
 
     @patch('IM.InfrastructureManager.OpenIDClient.get_user_info_request')
     def test_inf_auth_with_token(self, get_user_info_request):
-        im_auth = {"token": (self.gen_token(exp=120))}
+        im_auth = {"token": (self.gen_token(user_sub="micafer", exp=120))}
         im_auth['username'] = InfrastructureInfo.OPENID_USER_PREFIX + "micafer"
         im_auth['password'] = "https://iam-test.indigo-datacloud.eu/user_sub"
         # Check that a user/pass cred cannot access OpenID ones
