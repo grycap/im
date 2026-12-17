@@ -57,6 +57,7 @@ class Config:
     ACTIVATE_REST = True
     REST_PORT = 8800
     REST_ADDRESS = "0.0.0.0"  # nosec
+    REST_PUBLIC_URL = ""
     REST_MAX_BLOCKING_CALLS = 32
     REST_BLOCKING_CALL_TIMEOUT = 0
     USER_DB = ""

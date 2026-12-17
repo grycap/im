@@ -43,7 +43,7 @@ from IM.InfrastructureManager import (DeletedInfrastructureException,
                                       UnauthorizedUserException,
                                       InvaliddUserException)
 from IM.InfrastructureInfo import IncorrectVMException, DeletedVMException, IncorrectStateException
-from IM.rest.REST import app
+from IM.rest.REST import RESTServer, app
 import IM.rest.routers as routers
 from IM.config import Config
 import defusedxml.ElementTree as etree
@@ -76,6 +76,18 @@ class TestREST(unittest.TestCase):
         self.assertEqual(auth.auth_list[1], {
             "type": "OpenStack", "id": "site1", "username": "user", "password": "secret"
         })
+
+    def test_request_host_cannot_set_bootstrap_url(self):
+        request = MagicMock()
+        request.base_url = "https://attacker.example/"
+
+        with patch("IM.rest.REST.RESTServer.REST_URL", ""):
+            with self.assertRaises(Exception):
+                routers.get_auth_header(request, None)
+            self.assertEqual(RESTServer.REST_URL, "")
+
+            routers.get_auth_header(request, "Bearer valid-token", None)
+            self.assertEqual(RESTServer.REST_URL, "")
 
     def test_get_auth_header_rejects_invalid_cloud_auth_json(self):
         request = MagicMock()
@@ -768,12 +780,16 @@ class TestREST(unittest.TestCase):
 
         path = '/infrastructures/1/vms/2/command'
         self.assertEqual(self.client.get(path).status_code, 401)
-        res = self.client.get(path + '?step=1', headers=headers)
+        with patch('IM.rest.REST.RESTServer.REST_URL', ''):
+            self.assertEqual(self.client.get(path + '?step=1', headers=headers).status_code, 503)
+        with patch('IM.rest.REST.RESTServer.REST_URL', 'https://im.example/im/'):
+            res = self.client.get(path + '?step=1', headers={**headers, 'Host': 'attacker.example'})
         self.assertEqual(res.status_code, 200)
         self.assertNotIn('InfrastructureManager', res.text)
         self.assertNotIn('password =', res.text)
         self.assertNotIn('--insecure', res.text)
-        self.assertIn('http://testserver' + path, res.text)
+        self.assertIn('https://im.example/im' + path, res.text)
+        self.assertNotIn('attacker.example', res.text)
         token_pattern = r'Authorization: (IM-SSH-Bootstrap [0-9a-f]{64})'
         token_header = {"Authorization": re.findall(token_pattern, res.text)[0]}
 
@@ -807,12 +823,14 @@ class TestREST(unittest.TestCase):
             self.assertEqual(self.client.post(direct_path, headers=boot_header).status_code, 403)
 
             with patch('IM.ssh_bootstrap.monotonic', return_value=0) as clock:
-                expired_script = self.client.get(path, headers=headers).text
+                with patch('IM.rest.REST.RESTServer.REST_URL', 'https://im.example/im/'):
+                    expired_script = self.client.get(path, headers=headers).text
                 clock.return_value = 7200
                 expired = {"Authorization": re.findall(token_pattern, expired_script)[0]}
                 self.assertEqual(self.client.post(path, headers=expired).status_code, 403)
 
-            race_script = self.client.get(path, headers=headers).text
+            with patch('IM.rest.REST.RESTServer.REST_URL', 'https://im.example/im/'):
+                race_script = self.client.get(path, headers=headers).text
             racing = {"Authorization": re.findall(token_pattern, race_script)[0]}
             barrier = Barrier(2, timeout=5)
 

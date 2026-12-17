@@ -593,7 +593,10 @@ async def get_vm_property(
 
             vm = get_bootstrap_vm(sel_inf, int(vmid))
             if step == 1:
-                info = SSHBootstrap.issue_script(str(request.base_url), vm) if vm is not None else None
+                from IM.rest.REST import RESTServer
+                if vm is not None and not RESTServer.REST_URL:
+                    raise HTTPException(status_code=503, detail="Reverse SSH bootstrap URL is not configured")
+                info = SSHBootstrap.issue_script(RESTServer.REST_URL, vm) if vm is not None else None
             elif step == 2:
                 info = await run_blocking(get_reverse_ssh_command, sel_inf, vm)
             else:

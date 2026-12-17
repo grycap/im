@@ -26,7 +26,6 @@ from fastapi import Request, Response, HTTPException, Security, Header
 from fastapi.responses import PlainTextResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 
-from IM.rest.REST import RESTServer
 from IM.auth import Authentication
 from IM.config import Config
 from IM.tosca.Tosca import Tosca
@@ -104,10 +103,6 @@ def get_auth_header(request: Request, credentials: Optional[str] = Security(secu
     Get the Authentication object from the AUTHORIZATION header
     replacing the new line chars.
     """
-
-    # Initialize REST_URL
-    if not RESTServer.REST_URL:
-        RESTServer.REST_URL = str(request.base_url)
 
     if not credentials:
         raise HTTPException(status_code=401, detail="No authentication data provided")

@@ -41,7 +41,8 @@ if Config.ENABLE_CORS:
 
 class RESTServer():
 
-    REST_URL: str = ''
+    # Canonical externally reachable URL; never derive this from request headers.
+    REST_URL: str = Config.REST_PUBLIC_URL
 
     def __init__(self, host: str, port: int):
         self.host = host
