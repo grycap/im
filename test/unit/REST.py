@@ -89,6 +89,43 @@ class TestREST(unittest.TestCase):
             routers.get_auth_header(request, "Bearer valid-token", None)
             self.assertEqual(RESTServer.REST_URL, "")
 
+    def test_invalid_credentials_are_rejected_before_body_parsing(self):
+        with patch("IM.rest.routers.InfrastructureManager.check_auth_data",
+                   side_effect=InvaliddUserException("invalid test credentials")):
+            response = self.client.post(
+                "/infrastructures",
+                content="not valid RADL",
+                headers={"Authorization": "Bearer invalid-token"}
+            )
+        self.assertEqual(response.status_code, 401)
+
+    def test_rest_uses_starlette_request_body_limit_middleware(self):
+        from starlette.middleware.body_limit import RequestBodyLimitMiddleware
+        from IM.rest.REST import RequestBodyLimitMiddleware as IMRequestBodyLimitMiddleware
+
+        self.assertIs(IMRequestBodyLimitMiddleware, RequestBodyLimitMiddleware)
+
+    def test_request_body_limit_rejects_large_content_length(self):
+        headers = {"Content-Length": str(Config.REST_MAX_REQUEST_BODY + 1)}
+        response = self.client.post("/infrastructures", headers=headers)
+        self.assertEqual(response.status_code, 413)
+
+    def test_request_body_limit_rejects_oversized_stream(self):
+        from fastapi import FastAPI, Request
+        from fastapi.responses import PlainTextResponse
+        from IM.rest.REST import RequestBodyLimitMiddleware
+
+        test_app = FastAPI()
+        test_app.add_middleware(RequestBodyLimitMiddleware, max_body_size=3)
+
+        @test_app.post("/body")
+        async def read_body(request: Request):
+            return PlainTextResponse(await request.body())
+
+        client = TestClient(test_app)
+        response = client.post("/body", content=iter([b"ab", b"cd"]))
+        self.assertEqual(response.status_code, 413)
+
     def test_get_auth_header_rejects_invalid_cloud_auth_json(self):
         request = MagicMock()
         request.base_url = "http://testserver/"
