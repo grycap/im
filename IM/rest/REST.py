@@ -26,8 +26,7 @@ from IM.config import Config
 
 logger = logging.getLogger('InfrastructureManager')
 
-app = FastAPI(title="Infrastructure Manager API", version="2.0", docs_url="/",
-              root_path=Config.REST_ROOT_PATH if Config.REST_ROOT_PATH != "/" else '')
+app = FastAPI(title="Infrastructure Manager API", version="2.0", docs_url="/")
 app.add_middleware(RequestBodyLimitMiddleware, max_body_size=Config.REST_MAX_REQUEST_BODY)
 
 # Configure CORS
@@ -57,6 +56,7 @@ class RESTServer():
             app=app,
             host=self.host,
             port=self.port,
+            root_path=Config.REST_ROOT_PATH if Config.REST_ROOT_PATH != "/" else '',
             ssl_keyfile=Config.REST_SSL_KEYFILE if Config.REST_SSL else None,
             ssl_certfile=Config.REST_SSL_CERTFILE if Config.REST_SSL else None,
             ssl_ca_certs=Config.REST_SSL_CA_CERTS if Config.REST_SSL else None,
