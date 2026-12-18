@@ -811,8 +811,8 @@ class TestREST(unittest.TestCase):
 
         # in VM not connected to the Master VM
         res = self.client.get('/infrastructures/1/vms/2/command?step=2', headers=headers)
-        expected_res = ('sshpass -pyoyoyo ssh -N -R 20002:localhost:22 -p 22 -o "UserKnownHostsFile=/dev/null"'
-                        ' -o "StrictHostKeyChecking=no" ubuntu@8.8.8.8 &')
+        expected_res = ('sshpass -pyoyoyo ssh -N -o StrictHostKeyChecking=accept-new '
+                        '-R 20002:localhost:22 -p 22 ubuntu@8.8.8.8 &')
         self.assertEqual(res.text, expected_res)
 
         path = '/infrastructures/1/vms/2/command'

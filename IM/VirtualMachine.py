@@ -1148,19 +1148,21 @@ class VirtualMachine(LoggerMixin):
         if ssh.private_key:
             filename = "/tmp/%s_%s.pem" % (self.inf.id, self.im_id)  # nosec
             command = 'echo "%s" > %s && chmod 400 %s ' % (ssh.private_key, filename, filename)
-            command += ('&& ssh -N %s -p %s -i %s -o "UserKnownHostsFile=/dev/null"'
-                        ' -o "StrictHostKeyChecking=no" %s@%s &' % (reverse_opt,
-                                                                    ssh_port,
-                                                                    filename,
-                                                                    ssh.username,
-                                                                    ssh.host))
+            command += ('&& ssh -N -o StrictHostKeyChecking=accept-new %s -p %s -i %s %s@%s &' % (
+                reverse_opt,
+                ssh_port,
+                filename,
+                ssh.username,
+                ssh.host,
+            ))
         else:
-            command = ('sshpass -p%s ssh -N %s -p %s -o "UserKnownHostsFile=/dev/null"'
-                       ' -o "StrictHostKeyChecking=no" %s@%s &' % (ssh.password,
-                                                                   reverse_opt,
-                                                                   ssh_port,
-                                                                   ssh.username,
-                                                                   ssh.host))
+            command = ('sshpass -p%s ssh -N -o StrictHostKeyChecking=accept-new %s -p %s %s@%s &' % (
+                ssh.password,
+                reverse_opt,
+                ssh_port,
+                ssh.username,
+                ssh.host,
+            ))
 
         return command
 
