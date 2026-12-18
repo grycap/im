@@ -990,9 +990,13 @@ class InfrastructureManager:
 
         vm_list = sel_inf.get_vm_list()
         vm_states = {}
+        status_changed = False
         for vm in vm_list:
             # First try to update the status of the VM
-            vm.update_status(auth)
+            previous_state = vm.state
+            updated = vm.update_status(auth)
+            if vm.state != previous_state or (updated and not vm.deleting):
+                status_changed = True
             vm_states[str(vm.im_id)] = vm.state
 
         state = None
@@ -1034,7 +1038,8 @@ class InfrastructureManager:
         if sel_inf.deleting:
             state = VirtualMachine.DELETING
 
-        IM.InfrastructureList.InfrastructureList.save_data(inf_id)
+        if status_changed:
+            IM.InfrastructureList.InfrastructureList.save_data(inf_id)
         InfrastructureManager.logger.info("Inf ID: " + str(inf_id) + " is in state: " + state)
         return {'state': state, 'vm_states': vm_states}
 
