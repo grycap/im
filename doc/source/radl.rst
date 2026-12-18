@@ -357,7 +357,11 @@ machine.  The supported features are:
    * ``ora://<region>/<image-id>``, for Orange Flexible Engine images.
 
    In case of using a list of URLs, the IM will select the final image based on
-   the credentials provided by the user. 
+   the credentials provided by the user. If several cloud providers can use an
+   image, the IM tries them in the order of the cloud credentials and selects the
+   first provider that can deploy all VMs in the same deployment group. When no
+   image URL is specified, image lookup is performed provider by provider in that
+   same order and stops when a provider can deploy the whole group.
 
 ``disk.<diskId>.image.name = <string>``
    Set the source of the disk image by its name in the VMRC server.
