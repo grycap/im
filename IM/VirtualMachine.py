@@ -19,6 +19,7 @@ import threading
 import shutil
 import string
 import json
+import shlex
 import tempfile
 import logging
 import sys
@@ -1156,8 +1157,8 @@ class VirtualMachine(LoggerMixin):
                 ssh.host,
             ))
         else:
-            command = ('sshpass -p%s ssh -N -o StrictHostKeyChecking=accept-new %s -p %s %s@%s &' % (
-                ssh.password,
+            command = ("SSHPASS=%s sshpass -e ssh -N -o StrictHostKeyChecking=accept-new %s -p %s %s@%s &" % (
+                shlex.quote(ssh.password),
                 reverse_opt,
                 ssh_port,
                 ssh.username,
