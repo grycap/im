@@ -551,15 +551,21 @@ async def redeem_vm_bootstrap(request: Request, infid: str, vmid: str,
                               authorization: Optional[str] = Header(None)):
     scheme, _, token = (authorization or '').partition(' ')
     if scheme.lower() != SSHBootstrap.AUTH_SCHEME.lower() or not token:
+        logger.warning("Reverse SSH bootstrap rejected for infrastructure %s VM %s: missing token", infid, vmid)
         raise HTTPException(status_code=401, detail="Reverse SSH bootstrap token required")
     if not SSHBootstrap.valid_token(token, infid, vmid):
+        logger.warning("Reverse SSH bootstrap rejected for infrastructure %s VM %s: invalid or expired token",
+                       infid, vmid)
         raise HTTPException(status_code=403, detail="Invalid or expired reverse SSH bootstrap token")
 
     sel_inf = await run_blocking(InfrastructureList.get_infrastructure, infid)
     if sel_inf is None or sel_inf.deleted:
+        logger.warning("Reverse SSH bootstrap infrastructure %s is unavailable", infid)
         raise HTTPException(status_code=404, detail="Infrastructure not found")
     vm = get_bootstrap_vm(sel_inf, vmid)
     if vm is not None and (vm.deleting or not SSHBootstrap.valid_token(token, infid, vmid, vm)):
+        logger.warning("Reverse SSH bootstrap rejected for infrastructure %s VM %s: VM is deleting or token invalid",
+                       infid, vmid)
         raise HTTPException(status_code=403, detail="Invalid or expired reverse SSH bootstrap token")
     info = await run_blocking(get_reverse_ssh_command, sel_inf, vm)
     response = format_output(request, info, field_name='command', extra_headers={'Cache-Control': 'no-store'})
@@ -567,7 +573,15 @@ async def redeem_vm_bootstrap(request: Request, infid: str, vmid: str,
         if sel_inf.deleted or vm.deleting or vm is not get_bootstrap_vm(sel_inf, vmid):
             raise HTTPException(status_code=404, detail="VM no longer available")
     if not SSHBootstrap.valid_token(token, infid, vmid, vm, consume=(info != 'wait')):
+        logger.warning("Reverse SSH bootstrap token expired for infrastructure %s VM %s", infid, vmid)
         raise HTTPException(status_code=403, detail="Invalid or expired reverse SSH bootstrap token")
+    if info == 'wait':
+        logger.debug("Reverse SSH bootstrap waiting for infrastructure %s VM %s to become reachable", infid, vmid)
+    elif info == 'true':
+        logger.info("Reverse SSH bootstrap not needed for infrastructure %s VM %s", infid, vmid)
+    else:
+        logger.info("Reverse SSH command issued and bootstrap token consumed for infrastructure %s VM %s",
+                    infid, vmid)
     return response
 
 

@@ -16,7 +16,7 @@ class TestCloudConnectorCloudInit(unittest.TestCase):
         config = yaml.safe_load(user_data.removeprefix("#cloud-config\n"))
         user = config["users"][0]
         self.assertEqual(user["ssh_authorized_keys"], ["ssh-rsa AAAATEST test-key"])
-        self.assertEqual(user["ssh_import_id"], ["cloudadm"])
         self.assertTrue(user["lock_passwd"])
         self.assertNotIn("ssh-authorized-keys", user)
         self.assertNotIn("ssh-import-id", user)
+        self.assertNotIn("ssh_import_id", user)

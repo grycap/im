@@ -440,7 +440,6 @@ class CloudConnector(LoggerMixin):
             user_data['name'] = user
             user_data['sudo'] = "ALL=(ALL) NOPASSWD:ALL"
             user_data['lock_passwd'] = True
-            user_data['ssh_import_id'] = [user]
             # avoid to use default /home dir
             user_data['homedir'] = "/opt/%s" % user
             user_data['ssh_authorized_keys'] = [public_key.strip()]
