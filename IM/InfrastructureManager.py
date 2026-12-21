@@ -391,7 +391,6 @@ class InfrastructureManager:
     def _concrete_system_for_cloud(cloud_id, cloud, candidates, requested, sel_inf, auth):
         """Return the first candidate that this cloud can concretize."""
         for candidate in candidates:
-            image_candidates = [candidate]
             if not candidate.getValue("disk.0.image.url"):
                 filters = {"distribution": requested.getValue("disk.0.os.flavour"),
                            "version": requested.getValue("disk.0.os.version")}
@@ -403,16 +402,13 @@ class InfrastructureManager:
                         "Inf ID: %s: Error getting images from cloud: %s (%s)", sel_inf.id, cloud_id, ex
                     )
                 if images:
-                    image_candidate = candidate.clone()
-                    image_candidate.setValue("disk.0.image.url", images[0]["uri"])
-                    image_candidates = [image_candidate]
-                else:
-                    image_candidates = []
+                    candidate = candidate.clone()
+                    candidate.setValue("disk.0.image.url", images[0]["uri"])
 
-            for image_candidate in image_candidates:
-                for concrete in cloud.concreteSystem(image_candidate, auth):
-                    merged = image_candidate.clone().applyFeatures(concrete, conflict="other", missing="other")
-                    return merged.concrete()[0]
+            concrete_systems = cloud.concreteSystem(candidate, auth)
+            if concrete_systems:
+                merged = candidate.clone().applyFeatures(concrete_systems[0], conflict="other", missing="other")
+                return merged.concrete()[0]
 
         return None
 
