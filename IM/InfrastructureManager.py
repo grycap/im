@@ -170,7 +170,7 @@ class InfrastructureManager:
             return
 
         if not deploy.id.startswith(IM.InfrastructureInfo.InfrastructureInfo.FAKE_SYSTEM):
-            concrete_system = concrete_systems[cloud_id][deploy.id][0]
+            concrete_system = concrete_systems[cloud_id][deploy.id]
             launched_vms = []
             launch_radl = radl.clone()
             requested_radl = radl.clone()
@@ -342,77 +342,6 @@ class InfrastructureManager:
         return ""
 
     @staticmethod
-    def _compute_score(system_score, requested_radl):
-        """
-        Computes the score of a concrete radl comparing with the requested one.
-
-        Args:
-
-        - system_score(tuple(radl.system, int)): System object to deploy and the score
-        - requested_radl(radl.system): Original system requested by the user.
-
-        Return(tuple(radl.system, int)): System object to deploy and the new computed score
-        """
-
-        concrete_system, score = system_score
-
-        req_apps = requested_radl.getApplications()
-        inst_apps = concrete_system.getApplications()
-
-        # Set highest priority to the original score
-        score *= 10000
-
-        # For each requested app installed in the VMI score with +100
-        if inst_apps:
-            for req_app in req_apps:
-                for inst_app in inst_apps:
-                    if inst_app.isNewerThan(req_app):
-                        score += 100
-
-        # For each installed app that is not requested score with -1
-        if inst_apps:
-            for inst_app in inst_apps:
-                if inst_app in req_apps:
-                    # Check the version
-                    for req_app in req_apps:
-                        if req_app.isNewerThan(inst_app):
-                            score -= 1
-                elif inst_app.getValue("version"):
-                    # Only set score to -1 when the user requests a version
-                    # to avoid score -1 if the user wants to install some packages
-                    # if is not requested -1
-                    score -= 1
-
-        return concrete_system, score
-
-    @staticmethod
-    def search_vm(inf, radl_sys, auth):
-        # If an images is already set do not search
-        if radl_sys.getValue("disk.0.image.url"):
-            return "", []
-
-        dist = radl_sys.getValue('disk.0.os.flavour')
-        version = radl_sys.getValue('disk.0.os.version')
-        msg = ""
-        res = []
-        for c in CloudInfo.get_cloud_list(auth):
-            cloud_site = c.getCloudConnector(inf)
-            try:
-                images = cloud_site.list_images(auth, filters={"distribution": dist, "version": version})
-            except Exception as ex:
-                images = []
-                msg += "Error getting images from cloud: %s (%s)\n" % (c.id, ex)
-                InfrastructureManager.logger.warning("Inf ID: %s: Error getting images " % inf.id +
-                                                     "from cloud: %s (%s)" % (c.id, ex))
-
-            if images:
-                new_sys = system(radl_sys.name)
-                new_sys.setValue("disk.0.image.url", images[0]["uri"])
-                res.append(new_sys)
-
-        return msg, res
-
-    @staticmethod
     def systems_with_iis(sel_inf, radl, auth):
         """
         Concrete systems using Image Information Systems.
@@ -448,100 +377,107 @@ class InfrastructureManager:
 
             vmrc_res = [s0 for vmrc in vmrc_list for s0 in vmrc.search_vm(s)]
             egiis_res = [s0 for egiis in egiis_list for s0 in egiis.search_vm(s)]
-            local_msg, local_res = InfrastructureManager.search_vm(sel_inf, s, auth)
-            # Check that now the image URL is in the RADL
-            if not s.getValue("disk.0.image.url") and not vmrc_res and not egiis_res and not local_res:
-                msg = "No VMI obtained from Sites"
-                if vmrc_list:
-                    msg += " nor VMRC"
-                if egiis_list:
-                    msg += " nor EGI IS"
-                msg += " to system '" + system_id + "'"
-                if local_msg:
-                    msg += ": " + local_msg
-                raise Exception(msg)
-
             n = [s_without_apps.clone().applyFeatures(s0, conflict="other", missing="other")
-                 for s0 in (vmrc_res + egiis_res + local_res)]
+                 for s0 in (vmrc_res + egiis_res)]
+            # Keep a system without an image as a lazy local-image candidate. Its image
+            # lookup is performed only while trying a particular cloud provider.
+            if not s.getValue("disk.0.image.url"):
+                n.append(s_without_apps)
             systems_with_vmrc[system_id] = n if n else [s_without_apps]
 
         return systems_with_vmrc
 
     @staticmethod
-    def sort_by_score(sel_inf, concrete_systems, cloud_list, deploy_groups, auth):
-        """
-        Sort by score the cloud providers
-        NOTE: consider fake deploys (vm_number == 0)
-        """
-        deploys_group_cloud = {}
+    def _concrete_system_for_cloud(cloud_id, cloud, candidates, requested, sel_inf, auth):
+        """Return the first candidate that this cloud can concretize."""
+        for candidate in candidates:
+            if not candidate.getValue("disk.0.image.url"):
+                filters = {"distribution": requested.getValue("disk.0.os.flavour"),
+                           "version": requested.getValue("disk.0.os.version")}
+                try:
+                    images = cloud.list_images(auth, filters=filters)
+                except Exception as ex:
+                    images = []
+                    InfrastructureManager.logger.warning(
+                        "Inf ID: %s: Error getting images from cloud: %s (%s)", sel_inf.id, cloud_id, ex
+                    )
+                if images:
+                    candidate = candidate.clone()
+                    candidate.setValue("disk.0.image.url", images[0]["uri"])
 
-        # reverse the list to use the reverse order in the sort function
-        # list of ordered clouds
-        ordered_cloud_list = [c.id for c in CloudInfo.get_cloud_list(auth)]
-        ordered_cloud_list.reverse()
-        for deploy_group in deploy_groups:
-            suggested_cloud_ids = list(set([d.cloud_id for d in deploy_group if d.cloud_id]))
-            if len(suggested_cloud_ids) > 1:
-                raise Exception("Two deployments that have to be launched in the same cloud provider "
-                                "are asked to be deployed in different cloud providers: %s" % deploy_group)
-            elif len(suggested_cloud_ids) == 1:
-                if suggested_cloud_ids[0] not in cloud_list:
-                    InfrastructureManager.logger.debug("Inf ID: " + sel_inf.id + ": Cloud Provider list:")
-                    InfrastructureManager.logger.debug("Inf ID: " + sel_inf.id + " - " + str(cloud_list))
-                    raise Exception("No auth data for cloud with ID: %s" % suggested_cloud_ids[0])
-                else:
-                    cloud_list0 = [(suggested_cloud_ids[0], cloud_list[suggested_cloud_ids[0]])]
-            else:
-                cloud_list0 = cloud_list.items()
+            concrete_systems = cloud.concreteSystem(candidate, auth)
+            if concrete_systems:
+                merged = candidate.clone().applyFeatures(concrete_systems[0], conflict="other", missing="other")
+                return merged.concrete()[0]
 
-            scored_clouds = []
-            for cloud_id, _ in cloud_list0:
-                total = 0
-                for d in deploy_group:
-                    if d.vm_number:
-                        total += d.vm_number * concrete_systems[cloud_id][d.id][1]
-                    else:
-                        total += 1
-                scored_clouds.append((cloud_id, total))
-
-            # Order the clouds first by the score and then using the cloud
-            # order in the auth data
-            sorted_scored_clouds = sorted(scored_clouds,
-                                          key=lambda x: (x[1], ordered_cloud_list.index(x[0])),
-                                          reverse=True)
-            if sorted_scored_clouds and sorted_scored_clouds[0]:
-                deploys_group_cloud[id(deploy_group)] = sorted_scored_clouds[0][0]
-            else:
-                sel_inf.configured = False
-                sel_inf.add_cont_msg("No cloud provider available")
-                raise Exception("No cloud provider available")
-
-        return deploys_group_cloud
+        return None
 
     @staticmethod
     def get_deploy_groups(cloud_list, radl, systems_with_iis, sel_inf, auth):
-        # Concrete systems with cloud providers and select systems with the greatest score
-        # in every cloud
+        """Select the first provider in auth order that can deploy each network group."""
         concrete_systems = {}
-        for cloud_id, cloud in cloud_list.items():
-            for system_id, systems in systems_with_iis.items():
-                s1 = [InfrastructureManager._compute_score(s.clone().applyFeatures(s0,
-                                                                                   conflict="other",
-                                                                                   missing="other").concrete(),
-                                                           radl.get_system_by_name(system_id))
-                      for s in systems for s0 in cloud.concreteSystem(s, auth)]
-                # Store the concrete system with largest score
-                concrete_systems.setdefault(cloud_id, {})[system_id] = max(s1, key=lambda x: x[1]) if s1 else (None,
-                                                                                                               -1e9)
-
-        # Group virtual machines to deploy by network dependencies
         deploy_groups = InfrastructureManager._compute_deploy_groups(radl)
         InfrastructureManager.logger.debug("Inf ID: " + sel_inf.id + ": Groups of VMs with dependencies")
         InfrastructureManager.logger.debug("Inf ID: " + sel_inf.id + "\n" + str(deploy_groups))
 
-        # Sort by score the cloud providers
-        deploys_group_cloud = InfrastructureManager.sort_by_score(sel_inf, concrete_systems, cloud_list,
-                                                                  deploy_groups, auth)
+        cloud_order = [cloud.id for cloud in CloudInfo.get_cloud_list(auth) if cloud.id in cloud_list]
+        deploys_group_cloud = {}
+
+        for deploy_group in deploy_groups:
+            suggested_cloud_ids = {deploy.cloud_id for deploy in deploy_group if deploy.cloud_id}
+            if len(suggested_cloud_ids) > 1:
+                raise Exception("Two deployments that have to be launched in the same cloud provider "
+                                "are asked to be deployed in different cloud providers: %s" % deploy_group)
+
+            candidate_clouds = cloud_order
+            if suggested_cloud_ids:
+                suggested_cloud_id = next(iter(suggested_cloud_ids))
+                if suggested_cloud_id not in cloud_list:
+                    raise Exception("No auth data for cloud with ID: %s" % suggested_cloud_id)
+                candidate_clouds = [suggested_cloud_id]
+
+            selected_cloud = None
+            for cloud_id in candidate_clouds:
+                group_concrete = {}
+                group_usable = True
+                for deploy_item in deploy_group:
+                    if deploy_item.vm_number == 0:
+                        continue
+                    concrete = InfrastructureManager._concrete_system_for_cloud(
+                        cloud_id, cloud_list[cloud_id], systems_with_iis.get(deploy_item.id, []),
+                        radl.get_system_by_name(deploy_item.id), sel_inf, auth
+                    )
+                    concrete_systems.setdefault(cloud_id, {})[deploy_item.id] = concrete
+                    if concrete is None:
+                        group_usable = False
+                        break
+                    group_concrete[deploy_item.id] = concrete
+
+                if group_usable:
+                    selected_cloud = cloud_id
+                    concrete_systems.setdefault(cloud_id, {}).update(group_concrete)
+                    break
+
+            if selected_cloud is None:
+                if not candidate_clouds:
+                    sel_inf.configured = False
+                    sel_inf.add_cont_msg("No cloud provider available")
+                    raise Exception("No cloud provider available")
+
+                # Preserve the existing launch-time error path when no provider can
+                # concretize the group; it reports the failing system and cloud ID.
+                selected_cloud = candidate_clouds[0]
+                for deploy_item in deploy_group:
+                    if deploy_item.vm_number:
+                        concrete_systems.setdefault(selected_cloud, {})[deploy_item.id] = (
+                            InfrastructureManager._concrete_system_for_cloud(
+                                selected_cloud, cloud_list[selected_cloud],
+                                systems_with_iis.get(deploy_item.id, []),
+                                radl.get_system_by_name(deploy_item.id), sel_inf, auth
+                            )
+                        )
+
+            deploys_group_cloud[id(deploy_group)] = selected_cloud
 
         return concrete_systems, deploy_groups, deploys_group_cloud
 
@@ -607,8 +543,7 @@ class InfrastructureManager:
             InfrastructureManager.logger.exception("Inf ID: " + sel_inf.id + " error getting VM images")
             raise ex
 
-        # Concrete systems with cloud providers and select systems with the greatest score
-        # in every cloud
+        # Try cloud providers in auth order and stop at the first viable provider per group.
         cloud_list = dict([(c.id, c.getCloudConnector(sel_inf)) for c in CloudInfo.get_cloud_list(auth)])
         concrete_systems, deploy_groups, deploys_group_cloud = InfrastructureManager.get_deploy_groups(cloud_list,
                                                                                                        radl,
@@ -990,9 +925,13 @@ class InfrastructureManager:
 
         vm_list = sel_inf.get_vm_list()
         vm_states = {}
+        status_changed = False
         for vm in vm_list:
             # First try to update the status of the VM
-            vm.update_status(auth)
+            previous_state = vm.state
+            updated = vm.update_status(auth)
+            if vm.state != previous_state or (updated and not vm.deleting):
+                status_changed = True
             vm_states[str(vm.im_id)] = vm.state
 
         state = None
@@ -1034,7 +973,8 @@ class InfrastructureManager:
         if sel_inf.deleting:
             state = VirtualMachine.DELETING
 
-        IM.InfrastructureList.InfrastructureList.save_data(inf_id)
+        if status_changed:
+            IM.InfrastructureList.InfrastructureList.save_data(inf_id)
         InfrastructureManager.logger.info("Inf ID: " + str(inf_id) + " is in state: " + state)
         return {'state': state, 'vm_states': vm_states}
 
@@ -1970,8 +1910,7 @@ class InfrastructureManager:
             InfrastructureManager.logger.exception("Error getting cost of an infrastructure error getting VM images")
             raise ex
 
-        # Concrete systems with cloud providers and select systems with the greatest score
-        # in every cloud
+        # Try cloud providers in auth order and stop at the first viable provider per group.
         cloud_list = dict([(c.id, c.getCloudConnector(inf)) for c in CloudInfo.get_cloud_list(auth)])
         concrete_systems, deploy_groups, deploys_group_cloud = InfrastructureManager.get_deploy_groups(cloud_list,
                                                                                                        radl,
@@ -1999,7 +1938,7 @@ class InfrastructureManager:
                                  "compute": [], "storage": []}
 
             if not deploy.id.startswith(IM.InfrastructureInfo.InfrastructureInfo.FAKE_SYSTEM):
-                concrete_system = concrete_systems[cloud_id][deploy.id][0]
+                concrete_system = concrete_systems[cloud_id][deploy.id]
 
                 if not concrete_system:
                     InfrastructureManager.logger.warning("Error getting cost of an infrastructure:" +

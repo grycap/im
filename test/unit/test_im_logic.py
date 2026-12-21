@@ -492,9 +492,10 @@ class TestIM(unittest.TestCase):
         infId = IM.CreateInfrastructure("", auth0)
         vms = IM.AddResource(infId, str(radl), auth0)
         self.assertEqual(len(vms), n0 + n1)
-        self.assertEqual(cloud0.launch.call_count, n0)
-        self.assertEqual(cloud1.launch.call_count, n1)
-        for call, _ in cloud0.launch.call_args_list + cloud1.launch.call_args_list:
+        # The image URI selects mock0; soft-feature scores do not move a deploy to mock1.
+        self.assertEqual(cloud0.launch.call_count, n0 + n1)
+        self.assertEqual(cloud1.launch.call_count, 0)
+        for call, _ in cloud0.launch.call_args_list:
             self.assertEqual(call[3], 1)
         IM.DestroyInfrastructure(infId, auth0)
 
@@ -1518,13 +1519,14 @@ configure step2 (
 
         res = IM.systems_with_iis(inf, radl, auth)
 
-        self.assertEqual(len(res['s0']), 2)
+        self.assertEqual(len(res['s0']), 3)
         self.assertEqual(res['s0'][0].getValue("disk.0.image.url"), "one://server.com/1")
         self.assertEqual(res['s0'][0].getValue("disk.0.os.credentials.password"), "pass")
         self.assertEqual(res['s0'][0].getValue("disk.0.os.credentials.username"), "user")
 
         self.assertEqual(res['s0'][1].getValue("disk.0.image.url"), "https://fedcloud.eu")
         self.assertEqual(res['s0'][1].getValue("disk.0.image.vo"), "fedcloud.egi.eu")
+        self.assertIsNone(res['s0'][2].getValue("disk.0.image.url"))
 
     @patch('IM.InfrastructureManager.VaultCredentials')
     def test_get_auth_from_vault(self, vault):
@@ -1572,25 +1574,56 @@ configure step2 (
         self.assertEqual(str(ex.exception), ("Invalid new infrastructure data provided: No credentials"
                                              " provided for the InfrastructureManager."))
 
-    @patch("IM.connectors.Dummy.DummyCloudConnector")
-    def test_search_vm(self, dummycc):
-        auth = self.getAuth([0], [], [("Dummy", 0), ("Dummy", 0)])
-        radl_sys = system("s0", [Feature("disk.0.os.flavour", "=", "Ubuntu"),
-                                 Feature("disk.0.os.version", "=", "20.04")])
+    def test_get_deploy_groups_selects_first_usable_cloud_in_auth_order(self):
+        auth = self.getAuth([], [], [("Dummy", 0), ("Dummy", 1)])
+        radl = RADL()
+        requested = system("s0", [Feature("disk.0.os.name", "=", "linux")])
+        radl.add(requested)
+        radl.add(deploy("s0", 1))
         inf = MagicMock()
-        dummy = MagicMock(["list_images"])
-        dummycc.return_value = dummy
-        dummy.list_images.side_effect = [[{"name": "ubuntu-20.04-raw", "uri": "imageuri"}],
-                                         [{"name": "ubuntu-22.04-raw", "uri": "imageuri2"},
-                                          {"name": "ubuntu-20.04-raw", "uri": "imageuri3"},
-                                          {"name": "ubuntu-20.04-raw", "uri": "imageuri4"}]]
-        msg, res = IM.search_vm(inf, radl_sys, auth)
-        self.assertEqual(msg, "")
-        self.assertEqual(len(res), 2)
-        self.assertEqual(res[0].name, "s0")
-        self.assertEqual(res[0].getValue("disk.0.image.url"), "imageuri")
-        self.assertEqual(res[1].name, "s0")
-        self.assertEqual(res[1].getValue("disk.0.image.url"), "imageuri2")
+        inf.id = "test"
+
+        first_cloud = MagicMock()
+        second_cloud = MagicMock()
+        candidate = requested.clone()
+        first_cloud.concreteSystem.return_value = [candidate]
+        second_cloud.concreteSystem.return_value = [candidate]
+        cloud_list = {"cloud1": second_cloud, "cloud0": first_cloud}
+
+        _, _, selected = IM.get_deploy_groups(
+            cloud_list, radl, {"s0": [requested]}, inf, auth
+        )
+
+        self.assertEqual(list(selected.values()), ["cloud0"])
+        first_cloud.list_images.assert_called_once()
+        second_cloud.list_images.assert_not_called()
+        second_cloud.concreteSystem.assert_not_called()
+
+    def test_get_deploy_groups_tries_next_cloud_when_first_cannot_use_image(self):
+        auth = self.getAuth([], [], [("Dummy", 0), ("Dummy", 1)])
+        radl = RADL()
+        requested = system("s0", [Feature("disk.0.image.url", "=", "dummy://image")])
+        radl.add(requested)
+        radl.add(deploy("s0", 1))
+        inf = MagicMock()
+        inf.id = "test"
+
+        first_cloud = MagicMock()
+        second_cloud = MagicMock()
+        first_cloud.concreteSystem.return_value = []
+        second_cloud.concreteSystem.return_value = [requested.clone()]
+
+        _, _, selected = IM.get_deploy_groups(
+            {"cloud0": first_cloud, "cloud1": second_cloud},
+            radl,
+            {"s0": [requested]},
+            inf,
+            auth,
+        )
+
+        self.assertEqual(list(selected.values()), ["cloud1"])
+        first_cloud.list_images.assert_not_called()
+        second_cloud.concreteSystem.assert_called_once()
 
     @patch('IM.InfrastructureManager.FedcloudInfo')
     def test_translate_egi_to_ost(self, egiis):

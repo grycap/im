@@ -197,17 +197,32 @@ class InfrastructureInfo:
         delete_list = list(reversed(self.get_vm_list()))
 
         exceptions = []
+        last_vms = [vm for vm in delete_list if vm.is_last_in_cloud(delete_list, [])]
+        other_vms = [vm for vm in delete_list if vm not in last_vms]
         if Config.MAX_SIMULTANEOUS_LAUNCHES > 1:
             pool = ThreadPool(processes=Config.MAX_SIMULTANEOUS_LAUNCHES)
-            pool.map(
-                lambda vm: vm.delete(delete_list, auth, exceptions),
-                delete_list
-            )
+            other_results = pool.map(lambda vm: (vm, vm.delete(delete_list, auth, exceptions)), other_vms)
             pool.close()
         else:
-            # If IM server is the first VM, then it will be the last destroyed
-            for vm in delete_list:
+            other_results = [(vm, vm.delete(delete_list, auth, exceptions)) for vm in other_vms]
+
+        # Shared cloud resources must be finalized only after every other VM in
+        # that cloud has been deleted successfully.
+        failed_clouds = {(vm.cloud.type, vm.cloud.server) for vm, success in other_results if not success}
+        last_vms = [vm for vm in last_vms if (vm.cloud.type, vm.cloud.server) not in failed_clouds]
+        if Config.MAX_SIMULTANEOUS_LAUNCHES > 1:
+            pool = ThreadPool(processes=Config.MAX_SIMULTANEOUS_LAUNCHES)
+            pool.map(lambda vm: vm.delete(delete_list, auth, exceptions), last_vms)
+            pool.close()
+        else:
+            for vm in last_vms:
                 vm.delete(delete_list, auth, exceptions)
+
+        for cloud_type, cloud_server in failed_clouds:
+            exceptions.append(
+                "Skipping shared-resource cleanup for cloud %s at %s because a VM could not be deleted."
+                % (cloud_type, cloud_server)
+            )
 
         if exceptions:
             msg = ""

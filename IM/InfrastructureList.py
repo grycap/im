@@ -195,17 +195,9 @@ class InfrastructureList():
                                " date TIMESTAMP, data TEXT, auth TEXT)")
                 elif db.db_type == DataBase.MONGO:
                     db.connection.create_collection("inf_list")
-
-            if db.db_type == DataBase.MONGO:
-                # Replace a legacy non-unique index on id before enforcing uniqueness.
-                collection = db.connection["inf_list"]
-                for name, index in collection.index_information().items():
-                    if index.get("key") == [("id", 1)] and not index.get("unique", False):
-                        collection.drop_index(name)
-                # Existing duplicate IDs make this fail, preventing unsafe startup.
-                collection.create_index([("id", 1)], unique=True)
-                collection.create_index([("deleted", 1)])
-                collection.create_index([("auth", 1)])
+                    db.connection["inf_list"].create_index([("id", 1)], unique=True)
+                    db.connection["inf_list"].create_index([("deleted", 1)])
+                    db.connection["inf_list"].create_index([("auth", 1)])
             return True
         except Exception:
             InfrastructureList.logger.exception("ERROR initializing the infrastructure database/indexes.")
